@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 backend/db.sqlite3
 backend/media/
+backend/models/
+backend/staticfiles/
 
 # Node
 frontend/node_modules/
@@ -14,3 +16,4 @@ frontend/public/pdf.worker.min.mjs
 
 .DS_Store
 .logs/
+folio.env

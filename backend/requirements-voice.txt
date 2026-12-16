@@ -1,0 +1,4 @@
+# Read-aloud voice engine (runs the Kokoro model on this machine).
+# Installed by start.command on your Mac; not needed online while FOLIO_TTS_ENABLED=0.
+kokoro-onnx>=0.4
+numpy>=1.26

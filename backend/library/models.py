@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.db.models import F
 
@@ -13,6 +14,13 @@ def cover_upload_to(instance, filename):
 
 
 class Book(models.Model):
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="books",
+        null=True,
+        blank=True,
+    )
     title = models.CharField(max_length=300)
     author = models.CharField(max_length=300, blank=True)
     file = models.FileField(upload_to=book_upload_to)
@@ -51,3 +59,14 @@ class Highlight(models.Model):
 
     def __str__(self):
         return f"{self.book_id} p{self.page}: {self.text[:40]}"
+
+
+class GuestUpload(models.Model):
+    """One row per PDF a signed-out visitor opened. Only a salted hash of the IP is kept."""
+
+    ip_hash = models.CharField(max_length=64, db_index=True)
+    file_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return f"{self.ip_hash[:10]}… {self.created_at:%Y-%m-%d %H:%M}"

@@ -1,6 +1,8 @@
+from django.urls import re_path
 from rest_framework.routers import DefaultRouter
 
-from .views import BookViewSet, HighlightViewSet
+from .accounts import DeleteAccountView, GoogleLoginView, GuestClaimView, LoginView, LogoutView, SessionView, SignupView
+from .views import BookViewSet, HighlightViewSet, SpeechView, health
 
 
 class OptionalSlashRouter(DefaultRouter):
@@ -15,4 +17,14 @@ router = OptionalSlashRouter()
 router.register("books", BookViewSet, basename="book")
 router.register("highlights", HighlightViewSet, basename="highlight")
 
-urlpatterns = router.urls
+urlpatterns = [
+    re_path(r"^health/?$", health, name="health"),
+    re_path(r"^tts/?$", SpeechView.as_view(), name="tts"),
+    re_path(r"^auth/session/?$", SessionView.as_view(), name="session"),
+    re_path(r"^auth/signup/?$", SignupView.as_view(), name="signup"),
+    re_path(r"^auth/login/?$", LoginView.as_view(), name="login"),
+    re_path(r"^auth/logout/?$", LogoutView.as_view(), name="logout"),
+    re_path(r"^auth/google/?$", GoogleLoginView.as_view(), name="google-login"),
+    re_path(r"^auth/delete/?$", DeleteAccountView.as_view(), name="delete-account"),
+    re_path(r"^guest/claim/?$", GuestClaimView.as_view(), name="guest-claim"),
+] + router.urls

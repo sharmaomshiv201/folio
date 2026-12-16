@@ -21,11 +21,12 @@ class BookSerializer(serializers.ModelSerializer):
             "title": {"required": False},
         }
 
+    # Files are served through the API so only their owner can fetch them.
     def get_file_url(self, obj):
-        return obj.file.url if obj.file else None
+        return f"/api/books/{obj.pk}/file" if obj.file else None
 
     def get_cover_url(self, obj):
-        return obj.cover.url if obj.cover else None
+        return f"/api/books/{obj.pk}/cover" if obj.cover else None
 
     def get_highlight_count(self, obj):
         count = getattr(obj, "highlight_count", None)
@@ -81,4 +82,7 @@ class HighlightSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"page": "Page out of range."})
         if self.instance and "book" in attrs and attrs["book"] != self.instance.book:
             raise serializers.ValidationError({"book": "Can't move a highlight to another book."})
+        request = self.context.get("request")
+        if book and request and book.owner_id != request.user.id:
+            raise serializers.ValidationError({"book": "Book not found."})
         return attrs

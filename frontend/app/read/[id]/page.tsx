@@ -11,5 +11,5 @@ const Reader = dynamic(() => import("@/components/Reader"), {
 
 export default function ReadPage() {
   const { id } = useParams<{ id: string }>();
-  return <Reader bookId={Number(id)} />;
+  return <Reader bookId={decodeURIComponent(id)} />;
 }

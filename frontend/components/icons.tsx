@@ -62,3 +62,21 @@ export const Minus = (p: P) => (
 export const Download = (p: P) => (
   <svg {...base} {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
 );
+export const Headphones = (p: P) => (
+  <svg {...base} {...p}><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3.5" y="14" width="4" height="6.5" rx="1.6" /><rect x="16.5" y="14" width="4" height="6.5" rx="1.6" /></svg>
+);
+export const Play = (p: P) => (
+  <svg {...base} {...p}><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none" /></svg>
+);
+export const Pause = (p: P) => (
+  <svg {...base} {...p}><rect x="6.5" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none" /><rect x="13.9" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none" /></svg>
+);
+export const SkipBack = (p: P) => (
+  <svg {...base} {...p}><path d="M18 6.5v11L10 12zM6.5 6v12" /></svg>
+);
+export const SkipForward = (p: P) => (
+  <svg {...base} {...p}><path d="M6 6.5v11l8-5.5zM17.5 6v12" /></svg>
+);
+export const Speaker = (p: P) => (
+  <svg {...base} {...p}><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+);

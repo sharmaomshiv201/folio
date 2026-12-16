@@ -4,9 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
-import { api, COLORS, storage, type Book, type Highlight, type HighlightColor } from "@/lib/api";
+import { ApiError, COLORS, storage, type Book, type Highlight, type HighlightColor } from "@/lib/api";
+import type { PdfLike } from "@/lib/narration";
 import { hitTest, partsFromSelection, type PagePart } from "@/lib/selection";
+import { useSession } from "@/lib/session";
+import { storeFor } from "@/lib/store";
+import { useNarrator } from "@/lib/useNarrator";
 import HighlightsPanel from "./HighlightsPanel";
+import NarratorBar from "./NarratorBar";
 import * as I from "./icons";
 
 // Copied into /public by scripts/copy-pdf-worker.mjs; must be set in this module.
@@ -38,9 +43,14 @@ function edgeShadow(count: number, side: -1 | 1) {
 type Popover = { parts: PagePart[]; x: number; y: number };
 type Active = { id: number; x: number; y: number };
 
-export default function Reader({ bookId }: { bookId: number }) {
+export default function Reader({ bookId }: { bookId: string }) {
+  const store = useMemo(() => storeFor(bookId), [bookId]);
+  const { session } = useSession();
+  // Read-aloud can be switched off on the server (e.g. online on a small server).
+  const canListen = session?.read_aloud === true;
   const [book, setBook] = useState<Book | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; signIn?: boolean } | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [aspect, setAspect] = useState(0.68);
   const [page, setPage] = useState(1);
@@ -55,6 +65,7 @@ export default function Reader({ bookId }: { bookId: number }) {
   const [active, setActive] = useState<Active | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [pdfDoc, setPdfDoc] = useState<PdfLike | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef(new Map<number, HTMLElement>());
@@ -75,15 +86,29 @@ export default function Reader({ bookId }: { bookId: number }) {
     setTheme(storage.get("folio:theme", "paper") as Theme);
     setLayout(storage.get("folio:layout", "auto") as Layout);
     setZoom(clampZ(Number(storage.get("folio:zoom", "1")) || 1));
-    Promise.all([api.book(bookId), api.highlights(bookId)])
-      .then(([b, hl]) => {
+    store
+      .load()
+      .then(({ book: b, file, highlights: hl }) => {
         setBook(b);
+        setFileUrl(file);
         setPage(Math.max(1, b.last_page));
         setHighlights(hl);
         document.title = `${b.title} · Folio`;
       })
-      .catch((e: Error) => setError(e.message));
-  }, [bookId]);
+      .catch((e: Error) => {
+        const denied = e instanceof ApiError && (e.status === 403 || e.status === 401);
+        const missing = e instanceof ApiError && e.status === 404;
+        setError({
+          message: denied
+            ? "Sign in to open the books in your library."
+            : missing
+              ? "This book isn't in your library."
+              : e.message,
+          signIn: denied,
+        });
+      });
+    return () => store.dispose();
+  }, [store]);
 
   useEffect(() => storage.set("folio:theme", theme), [theme]);
   useEffect(() => storage.set("folio:layout", layout), [layout]);
@@ -316,14 +341,41 @@ export default function Reader({ bookId }: { bookId: number }) {
     if (zoomRef.current > 1) scrollerRef.current?.scrollTo({ top: 0 });
   }, [spreadKey]);
 
+  /* ---------- read aloud ---------- */
+  const flashRef = useRef<(m: string) => void>(() => {});
+  const narr = useNarrator({
+    pdf: pdfDoc,
+    numPages,
+    visible,
+    goTo,
+    pageEls,
+    book: book ? { title: book.title, author: book.author, cover: book.cover_url } : null,
+    onMessage: (m) => flashRef.current(m),
+  });
+
+  // When zoomed in, keep the sentence being read on screen.
+  useEffect(() => {
+    const c = narr.current;
+    const sc = scrollerRef.current;
+    const el = c ? pageEls.current.get(c.page) : undefined;
+    if (!c || !sc || !el || zoomRef.current <= 1) return;
+    const scRect = sc.getBoundingClientRect();
+    const pageRect = el.getBoundingClientRect();
+    const top = pageRect.top + c.rects[0].y * pageRect.height - scRect.top;
+    const last = c.rects[c.rects.length - 1];
+    const bottom = pageRect.top + (last.y + last.h) * pageRect.height - scRect.top;
+    if (top < 90 || bottom > sc.clientHeight - 150)
+      sc.scrollBy({ top: top - sc.clientHeight * 0.3, behavior: "smooth" });
+  }, [narr.current]);
+
   // Save the place, quietly.
   useEffect(() => {
     if (!book || !numPages) return;
     const t = window.setTimeout(() => {
-      api.updateBook(book.id, { last_page: Math.min(page, numPages) }).catch(() => {});
+      store.saveProgress(Math.min(page, numPages)).catch(() => {});
     }, 600);
     return () => window.clearTimeout(t);
-  }, [book, page, numPages]);
+  }, [book, page, numPages, store]);
 
   /* ---------- chrome visibility ---------- */
   const wakeRef = useRef<() => void>(undefined);
@@ -407,6 +459,13 @@ export default function Reader({ bookId }: { bookId: number }) {
           break;
         case "t":
           cycleTheme();
+          break;
+        case "l":
+          if (canListen) narr.toggle();
+          break;
+        case "[":
+        case "]":
+          if (narr.open) narr.setSpeed(narr.speed + (e.key === "]" ? 0.05 : -0.05));
           break;
         case "Escape":
           if (pending || active) clearTransient();
@@ -501,8 +560,9 @@ export default function Reader({ bookId }: { bookId: number }) {
 
   const flash = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1800);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), msg.length > 40 ? 4200 : 1800);
   };
+  flashRef.current = flash;
 
   function createHighlight(color: HighlightColor) {
     if (!pending || !book) return;
@@ -523,8 +583,8 @@ export default function Reader({ bookId }: { bookId: number }) {
         created_at: new Date().toISOString(),
       };
       setHighlights((h) => [...h, draft]);
-      api
-        .addHighlight({ book: book.id, page: part.page, rects: part.rects, text: part.text, color })
+      store
+        .addHighlight({ page: part.page, rects: part.rects, text: part.text, color })
         .then((saved) => setHighlights((h) => h.map((x) => (x.id === id ? saved : x))))
         .catch(() => {
           setHighlights((h) => h.filter((x) => x.id !== id));
@@ -535,7 +595,7 @@ export default function Reader({ bookId }: { bookId: number }) {
 
   const recolor = (id: number, color: HighlightColor) => {
     setHighlights((h) => h.map((x) => (x.id === id ? { ...x, color } : x)));
-    if (id > 0) api.updateHighlight(id, { color }).catch(() => flash("Couldn't update"));
+    if (id > 0) store.updateHighlight(id, { color }).catch(() => flash("Couldn't update"));
   };
 
   const remove = (id: number) => {
@@ -543,7 +603,7 @@ export default function Reader({ bookId }: { bookId: number }) {
     setHighlights((h) => h.filter((x) => x.id !== id));
     setActive(null);
     if (id > 0)
-      api.deleteHighlight(id).catch(() => {
+      store.deleteHighlight(id).catch(() => {
         setHighlights(before);
         flash("Couldn't remove");
       });
@@ -572,8 +632,14 @@ export default function Reader({ bookId }: { bookId: number }) {
       <div className="reader" data-theme={theme}>
         <div className="reader-msg">
           <p className="serif">This book couldn&rsquo;t be opened.</p>
-          <p className="muted">{error}</p>
-          <Link href="/" className="pill">Back to the library</Link>
+          <p className="muted">{error.message}</p>
+          {error.signIn ? (
+            <Link href={`/login?next=${encodeURIComponent(`/read/${bookId}`)}`} className="pill solid">
+              Sign in
+            </Link>
+          ) : (
+            <Link href="/" className="pill">Back to the library</Link>
+          )}
         </div>
       </div>
     );
@@ -616,6 +682,16 @@ export default function Reader({ bookId }: { bookId: number }) {
             </button>
           </div>
           <span className="bar-sep hide-sm" />
+          {canListen && (
+            <button
+              className={`icon-btn${narr.open ? " on" : ""}`}
+              onClick={() => (narr.open ? narr.close() : narr.toggle())}
+              title={narr.open ? "Stop reading aloud" : "Read aloud (L)"}
+              aria-label="Read aloud"
+            >
+              <I.Headphones />
+            </button>
+          )}
           <button
             className={`icon-btn${panelOpen ? " on" : ""}`}
             onClick={() => setPanelOpen((o) => !o)}
@@ -662,13 +738,14 @@ export default function Reader({ bookId }: { bookId: number }) {
           }}
         >
         <div className="zoomer" ref={zoomerRef}>
-        {book && (
+        {book && fileUrl && (
           <Document
-            file={book.file_url}
+            file={fileUrl}
             suspense={false}
             loading={<div className="book-skeleton" style={{ width: pageW || 420, height: pageH || 600 }} />}
             error={<div className="reader-msg"><p className="serif">The PDF couldn&rsquo;t be read.</p></div>}
             onLoadSuccess={(pdf) => {
+              setPdfDoc(pdf as unknown as PdfLike);
               setNumPages(pdf.numPages);
               setPage((p) => Math.min(p, pdf.numPages));
               pdf.getPage(1).then((p) => {
@@ -732,6 +809,19 @@ export default function Reader({ bookId }: { bookId: number }) {
                               />
                             )),
                           )}
+                          {narr.current?.page === pn &&
+                            narr.current.rects.map((r, k) => (
+                              <span
+                                key={`narr-${narr.pos?.idx}-${k}`}
+                                className="narr"
+                                style={{
+                                  left: `${r.x * 100}%`,
+                                  top: `${r.y * 100}%`,
+                                  width: `${r.w * 100}%`,
+                                  height: `${r.h * 100}%`,
+                                }}
+                              />
+                            ))}
                         </div>
                       </Page>
                       <div className="folio-num">{pn}</div>
@@ -795,6 +885,20 @@ export default function Reader({ bookId }: { bookId: number }) {
             <button key={c} className={`swatch c-${c}`} onClick={() => createHighlight(c)} title={`Highlight (${i + 1})`} aria-label={`Highlight ${c}`} />
           ))}
           <span className="pop-sep" />
+          {canListen && (
+            <button
+              className="pop-btn"
+              onClick={() => {
+                const first = pending.parts[0];
+                clearTransient();
+                narr.startFromText(first.page, first.text);
+              }}
+              title="Read aloud from here"
+              aria-label="Read aloud from here"
+            >
+              <I.Speaker width={16} height={16} />
+            </button>
+          )}
           <button className="pop-btn" onClick={() => copy(pendingText)} title="Copy" aria-label="Copy">
             <I.Copy width={16} height={16} />
           </button>
@@ -832,6 +936,8 @@ export default function Reader({ bookId }: { bookId: number }) {
         }}
         onRemove={remove}
       />
+
+      {narr.open && <NarratorBar n={narr} lifted={showChrome} />}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

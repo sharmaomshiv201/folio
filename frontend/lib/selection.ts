@@ -40,6 +40,27 @@ function mergeLines(rects: Box[]): Box[] {
   return out;
 }
 
+/** Page-relative bars (0–1) covering a DOM range inside one page element. */
+export function rangeRects(range: Range, el: HTMLElement): Rect[] {
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return [];
+  const raw: Box[] = Array.from(range.getClientRects())
+    .filter((r) => r.width > 1 && r.height > 1 && r.height < box.height * 0.2)
+    .map((r) => ({
+      left: Math.max(r.left, box.left),
+      right: Math.min(r.right, box.right),
+      top: Math.max(r.top, box.top),
+      bottom: Math.min(r.bottom, box.bottom),
+    }))
+    .filter((r) => r.right > r.left && r.bottom > r.top);
+  return mergeLines(raw).map((r) => ({
+    x: (r.left - box.left) / box.width,
+    y: (r.top - box.top) / box.height,
+    w: (r.right - r.left) / box.width,
+    h: (r.bottom - r.top) / box.height,
+  }));
+}
+
 /**
  * Split the current selection by page and convert it to rectangles
  * normalised to each page box, so highlights survive any zoom level.
@@ -63,23 +84,7 @@ export function partsFromSelection(sel: Selection, pages: Map<number, HTMLElemen
     const text = pr.toString().replace(/\s+/g, " ").trim();
     if (!text) return;
 
-    const box = el.getBoundingClientRect();
-    const raw: Box[] = Array.from(pr.getClientRects())
-      .filter((r) => r.width > 1 && r.height > 1 && r.height < box.height * 0.2)
-      .map((r) => ({
-        left: Math.max(r.left, box.left),
-        right: Math.min(r.right, box.right),
-        top: Math.max(r.top, box.top),
-        bottom: Math.min(r.bottom, box.bottom),
-      }))
-      .filter((r) => r.right > r.left && r.bottom > r.top);
-
-    const rects = mergeLines(raw).map((r) => ({
-      x: (r.left - box.left) / box.width,
-      y: (r.top - box.top) / box.height,
-      w: (r.right - r.left) / box.width,
-      h: (r.bottom - r.top) / box.height,
-    }));
+    const rects = rangeRects(pr, el);
     if (rects.length) parts.push({ page, rects, text });
   });
 

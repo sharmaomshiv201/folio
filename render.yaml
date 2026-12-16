@@ -1,0 +1,39 @@
+# Render Blueprint for Folio's Django API (free plan).
+# Render → New → Blueprint → pick this repository. Fill in the "sync: false"
+# values when Render asks; they are listed in the README.
+services:
+  - type: web
+    name: folio-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate --noinput && gunicorn config.wsgi --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: FOLIO_DEBUG
+        value: "0"
+      - key: FOLIO_SECRET_KEY
+        generateValue: true
+      - key: FOLIO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: FOLIO_TTS_ENABLED
+        value: "0"
+      - key: FOLIO_TRUSTED_ORIGINS   # https://yourdomain.com,https://www.yourdomain.com
+        sync: false
+      - key: FOLIO_PROXY_SECRET      # same random value as on Vercel
+        sync: false
+      - key: DATABASE_URL            # from Neon (postgresql://…?sslmode=require)
+        sync: false
+      - key: FOLIO_GOOGLE_CLIENT_ID
+        sync: false
+      - key: FOLIO_S3_BUCKET
+        sync: false
+      - key: FOLIO_S3_ENDPOINT       # https://<account-id>.r2.cloudflarestorage.com
+        sync: false
+      - key: FOLIO_S3_ACCESS_KEY
+        sync: false
+      - key: FOLIO_S3_SECRET_KEY
+        sync: false
