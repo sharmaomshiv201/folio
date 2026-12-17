@@ -8,14 +8,24 @@ type Props = {
   title: string;
   highlights: Highlight[];
   onClose: () => void;
-  onJump: (page: number) => void;
+  onJump: (h: Highlight) => void;
   onRemove: (id: number) => void;
+  /** Where a highlight is, shown under it (PDF: "p. 12"; EPUB: the chapter). */
+  placeOf?: (h: Highlight) => string;
+  /** Reading order (EPUB passages within a chapter aren't ordered by page). */
+  order?: (a: Highlight, b: Highlight) => number;
 };
 
-function exportMarkdown(title: string, highlights: Highlight[]) {
+const byPage = (a: Highlight, b: Highlight) => a.page - b.page || a.created_at.localeCompare(b.created_at);
+const pageOf = (h: Highlight) => `p. ${h.page}`;
+
+function exportMarkdown(title: string, highlights: Highlight[], placeOf: Props["placeOf"], order: Props["order"]) {
   const body = [...highlights]
-    .sort((a, b) => a.page - b.page || a.created_at.localeCompare(b.created_at))
-    .map((h) => `> ${h.text}\n\n_p. ${h.page}_${h.note ? `\n\n${h.note}` : ""}`)
+    .sort(order ?? byPage)
+    .map((h) => {
+      const place = (placeOf ?? pageOf)(h);
+      return `> ${h.text}${place ? `\n\n_${place}_` : ""}${h.note ? `\n\n${h.note}` : ""}`;
+    })
     .join("\n\n---\n\n");
   const blob = new Blob([`# ${title}\n\n${body}\n`], { type: "text/markdown" });
   const a = document.createElement("a");
@@ -25,8 +35,9 @@ function exportMarkdown(title: string, highlights: Highlight[]) {
   URL.revokeObjectURL(a.href);
 }
 
-export default function HighlightsPanel({ open, title, highlights, onClose, onJump, onRemove }: Props) {
-  const sorted = [...highlights].sort((a, b) => a.page - b.page || a.id - b.id);
+export default function HighlightsPanel({ open, title, highlights, onClose, onJump, onRemove, placeOf, order }: Props) {
+  const sorted = [...highlights].sort(order ?? ((a, b) => a.page - b.page || a.id - b.id));
+  const place = placeOf ?? pageOf;
 
   return (
     <>
@@ -41,7 +52,7 @@ export default function HighlightsPanel({ open, title, highlights, onClose, onJu
           </div>
           <div className="panel-actions">
             {highlights.length > 0 && (
-              <button className="icon-btn" onClick={() => exportMarkdown(title, highlights)} title="Export as Markdown" aria-label="Export">
+              <button className="icon-btn" onClick={() => exportMarkdown(title, highlights, placeOf, order)} title="Export as Markdown" aria-label="Export">
                 <I.Download />
               </button>
             )}
@@ -59,9 +70,9 @@ export default function HighlightsPanel({ open, title, highlights, onClose, onJu
           <ol className="hl-list">
             {sorted.map((h) => (
               <li key={h.id} className={`hl-item c-${h.color}`}>
-                <button className="hl-jump" onClick={() => onJump(h.page)}>
+                <button className="hl-jump" onClick={() => onJump(h)}>
                   <span className="hl-text serif">{h.text}</span>
-                  <span className="hl-page">p. {h.page}</span>
+                  {place(h) && <span className="hl-page">{place(h)}</span>}
                 </button>
                 <button className="hl-del" onClick={() => onRemove(h.id)} aria-label="Remove highlight">
                   <I.Trash width={15} height={15} />

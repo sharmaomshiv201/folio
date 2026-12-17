@@ -6,7 +6,8 @@ from django.db.models import F
 
 
 def book_upload_to(instance, filename):
-    return f"books/{uuid.uuid4().hex}.pdf"
+    ext = "epub" if instance.format == Book.Format.EPUB else "pdf"
+    return f"books/{uuid.uuid4().hex}.{ext}"
 
 
 def cover_upload_to(instance, filename):
@@ -14,6 +15,10 @@ def cover_upload_to(instance, filename):
 
 
 class Book(models.Model):
+    class Format(models.TextChoices):
+        PDF = "pdf"
+        EPUB = "epub"
+
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -25,8 +30,13 @@ class Book(models.Model):
     author = models.CharField(max_length=300, blank=True)
     file = models.FileField(upload_to=book_upload_to)
     cover = models.FileField(upload_to=cover_upload_to, blank=True)
+    format = models.CharField(max_length=8, choices=Format.choices, default=Format.PDF)
+    # PDF: pages. EPUB: sections (chapters), since its pages depend on the screen.
     page_count = models.PositiveIntegerField(default=0)
     last_page = models.PositiveIntegerField(default=1)
+    # EPUB only: where the reader stopped (an EPUB CFI) and how far through, 0..1.
+    location = models.CharField(max_length=2000, blank=True)
+    progress = models.FloatField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     last_opened_at = models.DateTimeField(null=True, blank=True)
 
@@ -45,9 +55,12 @@ class Highlight(models.Model):
         SKY = "sky"
 
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="highlights")
+    # PDF: the page. EPUB: the section (chapter) number, for ordering.
     page = models.PositiveIntegerField()
-    # Rectangles normalised to the page box: [{"x":0..1,"y":0..1,"w":0..1,"h":0..1}]
-    rects = models.JSONField()
+    # PDF: rectangles normalised to the page box: [{"x":0..1,"y":0..1,"w":0..1,"h":0..1}]
+    rects = models.JSONField(default=list, blank=True)
+    # EPUB: the highlighted range, as an EPUB CFI.
+    anchor = models.CharField(max_length=2000, blank=True)
     text = models.TextField(blank=True)
     color = models.CharField(max_length=16, choices=Color.choices, default=Color.AMBER)
     note = models.TextField(blank=True)
@@ -62,7 +75,7 @@ class Highlight(models.Model):
 
 
 class GuestUpload(models.Model):
-    """One row per PDF a signed-out visitor opened. Only a salted hash of the IP is kept."""
+    """One row per book a signed-out visitor opened. Only a salted hash of the IP is kept."""
 
     ip_hash = models.CharField(max_length=64, db_index=True)
     file_hash = models.CharField(max_length=64)

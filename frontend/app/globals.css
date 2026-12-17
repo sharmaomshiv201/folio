@@ -1866,3 +1866,54 @@ button {
   text-decoration-color: color-mix(in srgb, var(--accent) 60%, transparent);
   text-underline-offset: 3px;
 }
+
+/* ==========================================================================
+   EPUB reader: the book's text flows onto a page drawn like a PDF leaf.
+   ========================================================================== */
+.epub-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.epub-leaf {
+  border-radius: 3px;
+  box-shadow:
+    -2px 1px 0 -1px var(--edge-0),
+    2px 1px 0 -1px var(--edge-1),
+    var(--leaf-shadow);
+  transition: background 0.4s;
+}
+/* Two pages side by side: the paper curves into the spine. */
+.epub-leaf.two::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 12%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(90deg, transparent 0%, var(--gutter) 48%, var(--gutter) 52%, transparent 100%);
+  opacity: 0.75;
+}
+.epub-view {
+  z-index: 2;
+  transition: opacity 0.3s;
+}
+.epub-leaf.loading .epub-view {
+  opacity: 0;
+}
+.epub-skeleton {
+  position: absolute;
+  inset: 0;
+  box-shadow: none;
+}
+.epub-chapter {
+  max-width: 60vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

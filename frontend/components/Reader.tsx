@@ -43,7 +43,9 @@ function edgeShadow(count: number, side: -1 | 1) {
 type Popover = { parts: PagePart[]; x: number; y: number };
 type Active = { id: number; x: number; y: number };
 
-export default function Reader({ bookId }: { bookId: string }) {
+type Loaded = { book: Book; file: string; highlights: Highlight[] };
+
+export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Loaded }) {
   const store = useMemo(() => storeFor(bookId), [bookId]);
   const { session } = useSession();
   // Read-aloud can be switched off on the server (e.g. online on a small server).
@@ -90,8 +92,7 @@ export default function Reader({ bookId }: { bookId: string }) {
     setTheme(storage.get("folio:theme", "paper") as Theme);
     setLayout(storage.get("folio:layout", "auto") as Layout);
     setZoom(clampZ(Number(storage.get("folio:zoom", "1")) || 1));
-    store
-      .load()
+    (loaded ? Promise.resolve(loaded) : store.load())
       .then(({ book: b, file, highlights: hl }) => {
         setBook(b);
         setFileUrl(file);
@@ -111,8 +112,11 @@ export default function Reader({ bookId }: { bookId: string }) {
           signIn: denied,
         });
       });
-    return () => store.dispose();
-  }, [store]);
+    // A book loaded by the page wrapper is freed by it.
+    return () => {
+      if (!loaded) store.dispose();
+    };
+  }, [store, loaded]);
 
   useEffect(() => storage.set("folio:theme", theme), [theme]);
   useEffect(() => storage.set("folio:layout", layout), [layout]);
@@ -377,7 +381,7 @@ export default function Reader({ bookId }: { bookId: string }) {
   useEffect(() => {
     if (!book || !numPages) return;
     const t = window.setTimeout(() => {
-      store.saveProgress(Math.min(page, numPages)).catch(() => {});
+      store.saveProgress({ last_page: Math.min(page, numPages) }).catch(() => {});
     }, 600);
     return () => window.clearTimeout(t);
   }, [book, page, numPages, store]);
@@ -935,8 +939,8 @@ export default function Reader({ bookId }: { bookId: string }) {
         title={book?.title ?? ""}
         highlights={highlights}
         onClose={() => setPanelOpen(false)}
-        onJump={(p) => {
-          goTo(p);
+        onJump={(h) => {
+          goTo(h.page);
           if (stage.w < 900) setPanelOpen(false);
         }}
         onRemove={remove}

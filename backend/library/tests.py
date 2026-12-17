@@ -31,6 +31,37 @@ def minimal_pdf() -> bytes:
     return buf.getvalue()
 
 
+def minimal_epub(title="The Quiet Library", author="A. Reader", cover=True, valid=True):
+    """A small but real EPUB 3: two chapters and a cover image."""
+    import zipfile
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        if valid:
+            z.writestr("META-INF/container.xml", """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>""")
+        items = '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
+        items += '<item id="c2" href="text/c2.xhtml" media-type="application/xhtml+xml"/>'
+        if cover:
+            items += '<item id="cov" href="img/cover.png" media-type="image/png" properties="cover-image"/>'
+            img = io.BytesIO()
+            Image.new("RGB", (300, 450), (180, 90, 40)).save(img, format="PNG")
+            z.writestr("OEBPS/img/cover.png", img.getvalue())
+        z.writestr("OEBPS/content.opf", f"""<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier>
+<dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata>
+<manifest>{items}</manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>""")
+        for n in ("c1.xhtml", "text/c2.xhtml"):
+            z.writestr(f"OEBPS/{n}", "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>It was a quiet morning.</p></body></html>")
+    return buf.getvalue()
+
+
 class Base(TestCase):
     def setUp(self):
         cache.clear()  # rate-limit counters
@@ -337,6 +368,78 @@ class ProxyOriginTests(Base):
                                           HTTP_X_FOLIO_SITE="https://evil.vercel.app").status_code, 403)
         self.assertEqual(self.post_signup(HTTP_X_FOLIO_PROXY_SECRET="nope",
                                           HTTP_X_FOLIO_SITE=self.SITE).status_code, 403)
+
+
+class EpubTests(Base):
+    def upload(self, c, data, name="book.epub"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return c.post("/api/books", {"file": SimpleUploadedFile(name, data, content_type="application/epub+zip")}, format="multipart")
+
+    def test_epub_upload_reads_title_author_cover(self):
+        c = self.signup()
+        r = self.upload(c, minimal_epub())
+        self.assertEqual(r.status_code, 201, r.content)
+        b = r.json()
+        self.assertEqual((b["format"], b["title"], b["author"], b["page_count"]), ("epub", "The Quiet Library", "A. Reader", 2))
+        self.assertIsNotNone(b["cover_url"])
+        f = c.get(b["file_url"])
+        self.assertEqual(f["Content-Type"], "application/epub+zip")
+        self.assertEqual(b"".join(f.streaming_content)[:4], b"PK\x03\x04")
+        self.assertTrue(Book.objects.get(pk=b["id"]).file.name.endswith(".epub"))
+
+    def test_epub_without_cover_or_title_uses_file_name(self):
+        c = self.signup()
+        b = self.upload(c, minimal_epub(title="", cover=False), name="moby_dick.epub").json()
+        self.assertEqual(b["title"], "Moby dick")
+        self.assertIsNone(b["cover_url"])
+
+    def test_plain_zip_is_refused(self):
+        c = self.signup()
+        r = self.upload(c, minimal_epub(valid=False))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("PDF or EPUB", r.json()["file"][0])
+
+    def test_position_and_highlights(self):
+        c = self.signup()
+        b = self.upload(c, minimal_epub()).json()
+        cfi = "epubcfi(/6/4!/4/2/1:0)"
+        r = c.patch(f"/api/books/{b['id']}", {"location": cfi, "progress": 0.42}, format="json")
+        self.assertEqual((r.json()["location"], r.json()["progress"]), (cfi, 0.42))
+        self.assertIsNotNone(r.json()["last_opened_at"])
+        bad = c.patch(f"/api/books/{b['id']}", {"progress": 1.5}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        no_anchor = c.post("/api/highlights", {"book": b["id"], "page": 1, "text": "quiet", "color": "sage"}, format="json")
+        self.assertEqual(no_anchor.status_code, 400)
+        h = c.post("/api/highlights", {"book": b["id"], "page": 2, "anchor": "epubcfi(/6/4!/4/2,/1:0,/1:5)",
+                                       "text": "quiet", "color": "sage"}, format="json")
+        self.assertEqual(h.status_code, 201, h.content)
+        self.assertEqual(h.json()["rects"], [])
+
+    def test_pdf_highlight_still_needs_rects(self):
+        c = self.signup()
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        b = c.post("/api/books", {"file": SimpleUploadedFile("a.pdf", minimal_pdf(), content_type="application/pdf")},
+                   format="multipart").json()
+        self.assertEqual(b["format"], "pdf")
+        r = c.post("/api/highlights", {"book": b["id"], "page": 1, "text": "x", "color": "sage"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+
+class DirectEpubUploadTests(DirectUploadTests):
+    def test_direct_epub_upload(self):
+        import requests
+
+        c = self.signup("e@example.com")
+        epub = minimal_epub()
+        start = c.post("/api/books/upload-url", {"size": len(epub), "name": "q.epub", "kind": "epub"}, format="json").json()
+        self.assertEqual(start["headers"]["Content-Type"], "application/epub+zip")
+        put = requests.put(start["url"], data=epub, headers=start["headers"])
+        self.assertEqual(put.status_code, 200)
+        b = c.post("/api/books", {"upload": start["token"], "name": "q.epub"}, format="json")
+        self.assertEqual(b.status_code, 201, b.content)
+        self.assertEqual((b.json()["format"], b.json()["title"]), ("epub", "The Quiet Library"))
 
 
 class DeleteAccountTests(Base):

@@ -1,6 +1,6 @@
 # Folio
 
-A personal PDF reader that feels like a book. Upload a PDF, open it as a two-page spread on paper, turn pages, highlight passages, and pick up exactly where you left off.
+A personal reader that feels like a book. Upload a PDF or EPUB, open it as a two-page spread on paper, turn pages, highlight passages, listen to it read aloud, and pick up exactly where you left off.
 
 - **Frontend:** Next.js 16 (App Router, TypeScript), react-pdf / pdf.js
 - **Backend:** Django 5 + Django REST Framework, SQLite

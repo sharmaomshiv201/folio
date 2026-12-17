@@ -11,12 +11,14 @@ import {
   updateLocalHighlight,
 } from "./local";
 
-type NewHighlight = { page: number; rects: Highlight["rects"]; text: string; color: HighlightColor };
+type NewHighlight = { page: number; rects: Highlight["rects"]; anchor?: string; text: string; color: HighlightColor };
+/** PDF: the page. EPUB: the place (CFI), how far through, and the section. */
+export type Place = { last_page?: number; location?: string; progress?: number };
 
 export type BookStore = {
   local: boolean;
   load(): Promise<{ book: Book; file: string; highlights: Highlight[] }>;
-  saveProgress(page: number): Promise<unknown>;
+  saveProgress(place: Place): Promise<unknown>;
   addHighlight(h: NewHighlight): Promise<Highlight>;
   updateHighlight(id: number, patch: Partial<Pick<Highlight, "color" | "note">>): Promise<unknown>;
   deleteHighlight(id: number): Promise<unknown>;
@@ -35,7 +37,7 @@ export function storeFor(id: string): BookStore {
         url = URL.createObjectURL(file);
         return { book, file: url, highlights: book.highlights };
       },
-      saveProgress: (page) => updateLocal(id, { last_page: page }),
+      saveProgress: (place) => updateLocal(id, place),
       addHighlight: (h) => addLocalHighlight(id, h),
       updateHighlight: (hid, patch) => updateLocalHighlight(id, hid, patch),
       deleteHighlight: (hid) => removeLocalHighlight(id, hid),
@@ -49,7 +51,7 @@ export function storeFor(id: string): BookStore {
       const [book, highlights] = await Promise.all([api.book(n), api.highlights(n)]);
       return { book, file: book.file_url, highlights };
     },
-    saveProgress: (page) => api.updateBook(n, { last_page: page }),
+    saveProgress: (place) => api.updateBook(n, place),
     addHighlight: (h) => api.addHighlight({ book: n, ...h }),
     updateHighlight: (hid, patch) => api.updateHighlight(hid, patch),
     deleteHighlight: (hid) => api.deleteHighlight(hid),

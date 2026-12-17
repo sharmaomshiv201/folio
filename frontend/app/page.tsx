@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, auth, type Book } from "@/lib/api";
+import { api, ApiError, auth, formatOf, looksLikeBook, MIME, progressOf, type Book } from "@/lib/api";
 import { addLocal, getLocalFile, listLocal, removeLocal, type LocalBook } from "@/lib/local";
 import { setSession, useSession } from "@/lib/session";
 import * as I from "@/components/icons";
@@ -11,8 +11,8 @@ import { SiteFooter } from "@/components/LegalPage";
 type Upload = { key: string; name: string; progress: number | null; error?: string };
 type Notice = { kind: "limit" | "error"; text: string } | null;
 
-const pct = (b: Book) => (b.page_count ? Math.round((b.last_page / b.page_count) * 100) : 0);
-const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+const pct = (b: Book) => Math.round(progressOf(b) * 100);
+const unfinished = (b: Book) => (formatOf(b) === "epub" ? (b.progress ?? 0) < 0.995 : b.last_page < b.page_count);
 
 function Cover({ book, large }: { book: Book; large?: boolean }) {
   return (
@@ -106,7 +106,7 @@ export default function Library() {
     } catch (e) {
       setUploads((u) => u.filter((x) => x.key !== key));
       if (e instanceof ApiError && e.code === "guest_limit") setNotice({ kind: "limit", text: e.message });
-      else setNotice({ kind: "error", text: (e as Error).message || "Couldn't open that PDF." });
+      else setNotice({ kind: "error", text: (e as Error).message || "Couldn't open that book." });
     }
   }, []);
 
@@ -134,13 +134,16 @@ export default function Library() {
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
-      const pdfs = Array.from(files).filter(isPdf);
-      if (!pdfs.length) return;
+      const picked = Array.from(files).filter(looksLikeBook);
+      if (!picked.length) {
+        setNotice({ kind: "error", text: "Folio opens PDF and EPUB books." });
+        return;
+      }
       setNotice(null);
-      if (user) return pdfs.forEach(addToAccount);
-      if (pdfs.length > 1)
-        setNotice({ kind: "limit", text: "Guests can read one PDF at a time. Sign in to keep a whole library." });
-      addAsGuest(pdfs[0]);
+      if (user) return picked.forEach(addToAccount);
+      if (picked.length > 1)
+        setNotice({ kind: "limit", text: "Guests can read one book at a time. Sign in to keep a whole library." });
+      addAsGuest(picked[0]);
     },
     [user, addToAccount, addAsGuest],
   );
@@ -195,10 +198,25 @@ export default function Library() {
     try {
       for (const lb of local) {
         const file = await getLocalFile(String(lb.id));
-        const saved = await api.upload(new File([file], `${lb.title}.pdf`, { type: "application/pdf" }), undefined, direct);
+        const kind = formatOf(lb);
+        const saved = await api.upload(new File([file], `${lb.title}.${kind}`, { type: MIME[kind] }), undefined, direct);
         for (const h of lb.highlights)
-          await api.addHighlight({ book: Number(saved.id), page: h.page, rects: h.rects, text: h.text, color: h.color });
-        const placed = lb.last_page > 1 ? await api.updateBook(saved.id, { last_page: lb.last_page }) : saved;
+          await api.addHighlight({
+            book: Number(saved.id),
+            page: h.page,
+            rects: h.rects,
+            anchor: h.anchor,
+            text: h.text,
+            color: h.color,
+          });
+        const placed =
+          kind === "epub"
+            ? lb.location
+              ? await api.updateBook(saved.id, { location: lb.location, progress: lb.progress ?? 0, last_page: lb.last_page })
+              : saved
+            : lb.last_page > 1
+              ? await api.updateBook(saved.id, { last_page: lb.last_page })
+              : saved;
         await removeLocal(String(lb.id));
         setRemote((b) => [{ ...placed, highlight_count: lb.highlights.length }, ...(b ?? [])]);
         setLocal((l) => l?.filter((x) => x.id !== lb.id) ?? null);
@@ -231,7 +249,7 @@ export default function Library() {
   };
 
   /* ---------- render ---------- */
-  const current = books?.find((b) => b.last_opened_at && b.last_page < b.page_count) ?? null;
+  const current = books?.find((b) => b.last_opened_at && unfinished(b)) ?? null;
   const shelf = books ?? [];
   const empty = books !== null && books.length === 0 && uploads.length === 0;
   const guest = session && !user;
@@ -263,7 +281,7 @@ export default function Library() {
         <input
           ref={input}
           type="file"
-          accept="application/pdf,.pdf"
+          accept="application/pdf,.pdf,application/epub+zip,.epub"
           multiple={!!user}
           hidden
           onChange={(e) => {
@@ -320,11 +338,11 @@ export default function Library() {
           <h1 className="serif">{user ? "Your shelf is empty." : "Open a book to begin."}</h1>
           <p className="muted">
             {user
-              ? "Drop a PDF anywhere on this page, or choose one to begin."
-              : "Drop a PDF here or choose one. It opens right in your browser."}
+              ? "Drop a PDF or EPUB anywhere on this page, or choose one to begin."
+              : "Drop a PDF or EPUB here, or choose one. It opens right in your browser."}
           </p>
           <button className="pill solid" onClick={() => input.current?.click()}>
-            Choose a PDF
+            Choose a book
           </button>
         </section>
       )}
@@ -341,7 +359,13 @@ export default function Library() {
             <div className="hero-progress">
               <div className="bar"><span style={{ width: `${pct(current)}%` }} /></div>
               <span className="muted">
-                Page {current.last_page} of {current.page_count} &nbsp;&middot;&nbsp; {pct(current)}%
+                {formatOf(current) === "epub" ? (
+                  <>{pct(current)}% read</>
+                ) : (
+                  <>
+                    Page {current.last_page} of {current.page_count} &nbsp;&middot;&nbsp; {pct(current)}%
+                  </>
+                )}
               </span>
             </div>
             <a href={`/read/${current.id}`} className="pill solid">
@@ -362,7 +386,7 @@ export default function Library() {
               <li key={u.key} className="book-card uploading">
                 <div className="cover-box">
                   <div className="cover placeholder">
-                    <div className="upload-name serif">{u.name.replace(/\.pdf$/i, "")}</div>
+                    <div className="upload-name serif">{u.name.replace(/\.(pdf|epub)$/i, "")}</div>
                     {u.error ? (
                       <div className="upload-error">{u.error}</div>
                     ) : (

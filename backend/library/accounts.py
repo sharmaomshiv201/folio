@@ -175,7 +175,7 @@ class GuestClaimInput(serializers.Serializer):
 
 @method_decorator(csrf_protect, name="dispatch")
 class GuestClaimView(APIView):
-    """A signed-out visitor asks to open a PDF in their browser."""
+    """A signed-out visitor asks to open a book in their browser."""
 
     permission_classes = [AllowAny]
     throttle_classes = [ClientIpThrottle]
@@ -193,12 +193,12 @@ class GuestClaimView(APIView):
             # Nothing is kept longer than the window needs.
             GuestUpload.objects.filter(created_at__lt=timezone.now() - timedelta(hours=hours)).delete()
         recent = _guest_window().filter(ip_hash=ip_hash)
-        # Re-opening the same PDF never counts twice.
+        # Re-opening the same book never counts twice.
         if not recent.filter(file_hash=file_hash).exists():
             if recent.values("file_hash").distinct().count() >= settings.FOLIO_GUEST_PDF_LIMIT:
                 return Response(
                     {
-                        "detail": "Guests can read one PDF at a time. Sign in to keep more books.",
+                        "detail": "Guests can read one book at a time. Sign in to keep more books.",
                         "code": "guest_limit",
                     },
                     status=status.HTTP_429_TOO_MANY_REQUESTS,

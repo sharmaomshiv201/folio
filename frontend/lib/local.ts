@@ -2,9 +2,9 @@
 
 /**
  * Books kept only in this browser (IndexedDB). Used when nobody is signed in:
- * the PDF never leaves the device and disappears if browser data is cleared.
+ * the book never leaves the device and disappears if browser data is cleared.
  */
-import type { Book, Highlight } from "./api";
+import { MIME, sniffBook, type Book, type BookFormat, type Highlight } from "./api";
 
 const DB_NAME = "folio";
 const DB_VERSION = 1;
@@ -75,7 +75,7 @@ async function put(book: LocalBook) {
 export async function updateLocal(id: string, patch: Partial<LocalBook>) {
   const b = await getLocal(id);
   const next = { ...b, ...patch };
-  if ("last_page" in patch) next.last_opened_at = new Date().toISOString();
+  if ("last_page" in patch || "location" in patch) next.last_opened_at = new Date().toISOString();
   return put(next);
 }
 
@@ -110,7 +110,7 @@ export async function removeLocalHighlight(bookId: string, id: number) {
   await put({ ...b, highlights: b.highlights.filter((h) => h.id !== id) });
 }
 
-/* ---------- adding a PDF ---------- */
+/* ---------- adding a book ---------- */
 export async function fileHash(buf: ArrayBuffer): Promise<string> {
   if (globalThis.crypto?.subtle) {
     const d = await crypto.subtle.digest("SHA-256", buf);
@@ -130,7 +130,7 @@ export async function fileHash(buf: ArrayBuffer): Promise<string> {
 }
 
 const titleFromName = (name: string) => {
-  const stem = name.replace(/\.pdf$/i, "").replace(/[_\-.]+/g, " ").trim();
+  const stem = name.replace(/\.(pdf|epub)$/i, "").replace(/[_\-.]+/g, " ").trim();
   return stem ? stem[0].toUpperCase() + stem.slice(1) : "Untitled";
 };
 
@@ -168,22 +168,56 @@ async function inspect(buf: ArrayBuffer, name: string) {
   return { title: title.slice(0, 300), author: author.slice(0, 300), pages, cover };
 }
 
+/** Title, author, number of sections and the cover, read from an EPUB in the browser. */
+async function inspectEpub(buf: ArrayBuffer, name: string) {
+  const { default: ePub } = await import("epubjs");
+  const book = ePub(buf.slice(0));
+  try {
+    await book.ready;
+  } catch {
+    book.destroy();
+    throw new Error("That EPUB couldn't be read.");
+  }
+  const meta = book.packaging.metadata as { title?: string; creator?: string };
+  let title = (meta.title ?? "").replace(/\s+/g, " ").trim();
+  if (title.length < 2) title = titleFromName(name);
+  const author = (meta.creator ?? "").replace(/\s+/g, " ").trim();
+  const sections = (book.spine as unknown as { spineItems: unknown[] }).spineItems.length;
+  let cover: string | null = null;
+  try {
+    const url = await book.coverUrl();
+    if (url) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = 520;
+      canvas.height = Math.round((img.naturalHeight / img.naturalWidth) * 520);
+      canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      cover = canvas.toDataURL("image/jpeg", 0.86);
+    }
+  } catch {}
+  book.destroy();
+  return { title: title.slice(0, 300), author: author.slice(0, 300), pages: sections, cover };
+}
+
 /** Checks the file, asks `allow` (the guest allowance), then stores it here. */
 export async function addLocal(file: File, allow: (sha256: string) => Promise<void>): Promise<LocalBook> {
   const buf = await file.arrayBuffer();
-  const head = new TextDecoder().decode(new Uint8Array(buf.slice(0, 5)));
-  if (head !== "%PDF-") throw new Error("That file isn't a PDF.");
+  const format: BookFormat | null = await sniffBook(new Blob([buf.slice(0, 8)]));
+  if (!format) throw new Error("That file isn't a PDF or EPUB book.");
   const sha256 = await fileHash(buf);
 
   const existing = (await listLocal()).find((b) => b.sha256 === sha256);
   if (existing) return existing;
 
   await allow(sha256);
-  const meta = await inspect(buf, file.name);
+  const meta = format === "epub" ? await inspectEpub(buf, file.name) : await inspect(buf, file.name);
   const id = `local-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
   const book: LocalBook = {
     id,
     local: true,
+    format,
     title: meta.title,
     author: meta.author,
     file_url: "",
@@ -197,7 +231,7 @@ export async function addLocal(file: File, allow: (sha256: string) => Promise<vo
     sha256,
     size: file.size,
   };
-  await run("files", "readwrite", (s) => s.put(new Blob([buf], { type: "application/pdf" }), id));
+  await run("files", "readwrite", (s) => s.put(new Blob([buf], { type: MIME[format] }), id));
   try {
     return await put(book);
   } catch (e) {

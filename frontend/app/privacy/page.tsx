@@ -7,17 +7,17 @@ export default function Privacy() {
   return (
     <LegalPage title="Privacy">
       <p>
-        Folio is a quiet place to read PDFs. This page explains what it keeps about you, why, and how to remove it.
+        Folio is a quiet place to read PDF and EPUB books. This page explains what it keeps about you, why, and how to remove it.
         In short: your books are yours, nobody else can see them, and nothing is sold or used for advertising.
       </p>
 
       <h2 className="serif">Reading as a guest</h2>
       <p>
-        If you don&rsquo;t sign in, the PDF you open, its highlights and your reading position are stored only in your
+        If you don&rsquo;t sign in, the book you open, its highlights and your reading position are stored only in your
         own browser. They are never uploaded to Folio. Clearing your browser&rsquo;s data removes them.
       </p>
       <p>
-        To limit guests to one PDF, the server records a scrambled fingerprint of your internet address (a one-way
+        To limit guests to one book, the server records a scrambled fingerprint of your internet address (a one-way
         hash mixed with a secret key, not the address itself) and a fingerprint of the file. These are deleted
         automatically after 24 hours.
       </p>
@@ -30,7 +30,7 @@ export default function Privacy() {
           nothing else.
         </li>
         <li>
-          <strong>Your library:</strong> the PDFs you upload, a small cover image made from each first page, your
+          <strong>Your library:</strong> the books you upload, a small cover image (the first page, or the EPUB&rsquo;s own cover), your
           highlights and where you stopped reading. Only you can open them; files are served through links that
           expire within minutes.
         </li>
@@ -48,7 +48,7 @@ export default function Privacy() {
       <h2 className="serif">Who else is involved</h2>
       <p>
         Folio runs on a few services that process data on its behalf: a web host for the site and server, a
-        database host, a storage provider for PDFs, and Google if you choose to sign in with Google. They store data
+        database host, a storage provider for books, and Google if you choose to sign in with Google. They store data
         only to run Folio. Your documents are not shared with anyone else.
       </p>
       <p>

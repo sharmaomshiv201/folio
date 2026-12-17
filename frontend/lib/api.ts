@@ -1,8 +1,12 @@
 /** Server books have numeric ids; books kept only in this browser use "local-…". */
 export type BookId = number | string;
 
+export type BookFormat = "pdf" | "epub";
+
 export type Book = {
   id: BookId;
+  /** Older guest books saved before EPUB support have no format: they are PDFs. */
+  format?: BookFormat;
   title: string;
   author: string;
   file_url: string;
@@ -12,7 +16,27 @@ export type Book = {
   created_at: string;
   last_opened_at: string | null;
   highlight_count: number;
+  /** EPUB: where the reader stopped (an EPUB CFI), and how far through (0..1). */
+  location?: string;
+  progress?: number;
 };
+
+export const formatOf = (b: Pick<Book, "format">): BookFormat => b.format ?? "pdf";
+
+/** How far through a book is, 0..1. */
+export const progressOf = (b: Book) =>
+  formatOf(b) === "epub" ? (b.progress ?? 0) : b.page_count ? Math.min(1, b.last_page / b.page_count) : 0;
+
+/** What a file is, from its first bytes. */
+export async function sniffBook(file: Blob): Promise<BookFormat | null> {
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...head) === "%PDF-") return "pdf";
+  if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4) return "epub";
+  return null;
+}
+
+export const looksLikeBook = (f: File) => /\.(pdf|epub)$/i.test(f.name) || f.type === "application/pdf" || f.type === "application/epub+zip";
+export const MIME: Record<BookFormat, string> = { pdf: "application/pdf", epub: "application/epub+zip" };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -24,6 +48,8 @@ export type Highlight = {
   book: BookId;
   page: number;
   rects: Rect[];
+  /** EPUB highlights: the passage as an EPUB CFI range. */
+  anchor?: string;
   text: string;
   color: HighlightColor;
   note: string;
@@ -149,20 +175,21 @@ export const api = {
   books: () => fetch("/api/books", { cache: "no-store" }).then(json<Book[]>),
   book: (id: BookId) => fetch(`/api/books/${id}`, { cache: "no-store" }).then(json<Book>),
   deleteAccount: (confirm: string) => fetch("/api/auth/delete", send("POST", { confirm })).then(json<void>),
-  updateBook: (id: BookId, data: Partial<Pick<Book, "title" | "author" | "last_page">>) =>
+  updateBook: (id: BookId, data: Partial<Pick<Book, "title" | "author" | "last_page" | "location" | "progress">>) =>
     fetch(`/api/books/${id}`, send("PATCH", data)).then(json<Book>),
   deleteBook: (id: BookId) => fetch(`/api/books/${id}`, send("DELETE")).then(json<void>),
 
   /** XHR so the library can show real upload progress. */
   /**
-   * Adds a PDF to the signed-in reader's library. With `direct` (online), the
+   * Adds a PDF or EPUB to the signed-in reader's library. With `direct` (online), the
    * file goes straight to storage through a one-time signed link, then the
    * server checks it; otherwise it is posted to the server.
    */
   upload: async (file: File | Blob, onProgress?: (fraction: number) => void, direct = false): Promise<Book> => {
-    const name = file instanceof File ? file.name : "book.pdf";
+    const kind = (await sniffBook(file)) ?? "pdf";
+    const name = file instanceof File ? file.name : `book.${kind}`;
     if (!direct) return postFile(file, name, onProgress);
-    const start = await fetch("/api/books/upload-url", send("POST", { size: file.size, name })).then(
+    const start = await fetch("/api/books/upload-url", send("POST", { size: file.size, name, kind })).then(
       json<{ url: string; token: string; headers: Record<string, string> }>,
     );
     await putFile(start.url, file, start.headers, onProgress);

@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 from . import tts
 
 from .models import Book, Highlight
+from .epub import is_epub, looks_like_epub, read_epub
 from .pdf import read_metadata, render_cover
 from .serializers import BookSerializer, HighlightSerializer
 
@@ -34,6 +35,22 @@ class PassthroughRenderer(renderers.BaseRenderer):
 
 
 UPLOAD_SALT = "folio.direct-upload"
+CONTENT_TYPE = {Book.Format.PDF: "application/pdf", Book.Format.EPUB: "application/epub+zip"}
+
+
+def too_big() -> str:
+    return f"Books can be up to {settings.FOLIO_MAX_UPLOAD_MB} MB."
+
+
+def sniff(path: str) -> str | None:
+    """'pdf', 'epub', or None for anything else."""
+    with open(path, "rb") as f:
+        head = f.read(5)
+    if head == b"%PDF-":
+        return Book.Format.PDF
+    if looks_like_epub(head) and is_epub(path):
+        return Book.Format.EPUB
+    return None
 
 
 def direct_uploads() -> bool:
@@ -55,7 +72,7 @@ def local_copy(field):
     if has_local_path(field):
         yield field.path
         return
-    with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
+    with tempfile.NamedTemporaryFile() as tmp:
         with field.storage.open(field.name, "rb") as src:
             shutil.copyfileobj(src, tmp, length=1024 * 1024)
         tmp.flush()
@@ -90,35 +107,36 @@ class BookViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="upload-url")
     def upload_url(self, request):
-        """Step 1 of a direct upload: a one-time signed link to PUT the PDF to."""
+        """Step 1 of a direct upload: a one-time signed link to PUT the book to."""
         if not direct_uploads():
             return Response({"detail": "Direct uploads aren't enabled here."}, status=404)
         size = int(request.data.get("size") or 0)
         if size <= 0:
             return Response({"detail": "That file is empty."}, status=400)
         if size > settings.FOLIO_MAX_UPLOAD_MB * 1024 * 1024:
-            return Response({"detail": f"PDFs can be up to {settings.FOLIO_MAX_UPLOAD_MB} MB."}, status=400)
-        key = f"books/{uuid.uuid4().hex}.pdf"
+            return Response({"detail": too_big()}, status=400)
+        kind = Book.Format.EPUB if request.data.get("kind") == "epub" else Book.Format.PDF
+        key = f"books/{uuid.uuid4().hex}.{kind}"
         client = default_storage.connection.meta.client
         url = client.generate_presigned_url(
             "put_object",
-            Params={"Bucket": settings.FOLIO_S3_BUCKET, "Key": key, "ContentType": "application/pdf"},
+            Params={"Bucket": settings.FOLIO_S3_BUCKET, "Key": key, "ContentType": CONTENT_TYPE[kind]},
             ExpiresIn=900,
         )
         # The token ties this key to this reader, so nobody can claim someone else's upload.
         token = signing.dumps({"key": key, "uid": request.user.id, "size": size}, salt=UPLOAD_SALT)
-        return Response({"url": url, "token": token, "headers": {"Content-Type": "application/pdf"}})
+        return Response({"url": url, "token": token, "headers": {"Content-Type": CONTENT_TYPE[kind]}})
 
     def create(self, request, *args, **kwargs):
         if "upload" in request.data:
             return self._finish_direct_upload(request)
         upload = request.data.get("file")
         if upload is not None and getattr(upload, "size", 0) > settings.FOLIO_MAX_UPLOAD_MB * 1024 * 1024:
-            return Response({"file": [f"PDFs can be up to {settings.FOLIO_MAX_UPLOAD_MB} MB."]}, status=400)
+            return Response({"file": [too_big()]}, status=400)
         return super().create(request, *args, **kwargs)
 
     def _finish_direct_upload(self, request):
-        """Step 2: the PDF is in the bucket; check it and add it to the library."""
+        """Step 2: the book is in the bucket; check it and add it to the library."""
         try:
             data = signing.loads(request.data.get("upload", ""), salt=UPLOAD_SALT, max_age=3600)
         except signing.BadSignature:
@@ -130,26 +148,31 @@ class BookViewSet(viewsets.ModelViewSet):
             return Response({"detail": "The file didn't finish uploading. Please try again."}, status=400)
         if default_storage.size(key) > settings.FOLIO_MAX_UPLOAD_MB * 1024 * 1024:
             default_storage.delete(key)
-            return Response({"detail": f"PDFs can be up to {settings.FOLIO_MAX_UPLOAD_MB} MB."}, status=400)
-        with default_storage.open(key, "rb") as f:
-            is_pdf = f.read(5) == b"%PDF-"
-        if not is_pdf:
-            default_storage.delete(key)
-            return Response({"file": ["That file isn't a PDF."]}, status=400)
+            return Response({"detail": too_big()}, status=400)
         if Book.objects.filter(file=key).exists():
             return Response({"detail": "That upload was already added."}, status=400)
         title = str(request.data.get("title") or "").strip()[:300]
         book = Book(owner=request.user, title=title or "Untitled")
         book.file.name = key
-        self._describe(book, original_name=str(request.data.get("name") or "book.pdf"), keep_title=bool(title))
+        with local_copy(book.file) as path:
+            kind = sniff(path)
+        if kind is None:
+            default_storage.delete(key)
+            return Response({"file": ["That file isn't a PDF or EPUB book."]}, status=400)
+        book.format = kind
+        self._describe(book, original_name=str(request.data.get("name") or f"book.{kind}"), keep_title=bool(title))
         out = self.get_serializer(Book.objects.annotate(highlight_count=Count("highlights")).get(pk=book.pk))
         return Response(out.data, status=status.HTTP_201_CREATED)
 
     def _describe(self, book, original_name, keep_title):
-        """Title, author, page count and cover, read from the PDF itself."""
+        """Title, author, length and cover, read from the book itself."""
         with local_copy(book.file) as path:
-            meta = read_metadata(path, original_name)
-            cover = render_cover(path)
+            if book.format == Book.Format.EPUB:
+                meta = read_epub(path, original_name)
+                cover = meta["cover"]
+            else:
+                meta = read_metadata(path, original_name)
+                cover = render_cover(path)
         if not keep_title:
             book.title = meta["title"]
         book.author = book.author or meta["author"]
@@ -161,7 +184,8 @@ class BookViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["get"], renderer_classes=[PassthroughRenderer])
     def file(self, request, pk=None):
-        return self._send(self.get_object().file, "application/pdf")
+        book = self.get_object()
+        return self._send(book.file, CONTENT_TYPE.get(book.format, "application/octet-stream"))
 
     @action(detail=True, methods=["get"], renderer_classes=[PassthroughRenderer])
     def cover(self, request, pk=None):
@@ -170,7 +194,8 @@ class BookViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         upload = serializer.validated_data["file"]
         title = serializer.validated_data.get("title")
-        book = serializer.save(owner=self.request.user, title=title or "Untitled")
+        kind = getattr(upload, "folio_format", Book.Format.PDF)
+        book = serializer.save(owner=self.request.user, title=title or "Untitled", format=kind)
         self._describe(book, original_name=upload.name, keep_title=bool(title))
 
     def perform_destroy(self, instance):

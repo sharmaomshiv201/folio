@@ -30,6 +30,11 @@ type Options = {
   onMessage: (msg: string) => void;
   /** The server makes the voices (on your own computer). Otherwise the browser does. */
   serverVoices: boolean;
+  /**
+   * EPUB: the sentences of a section (sections stand in for pages). The reader
+   * marks the sentence being read itself, so no page rectangles are worked out.
+   */
+  sentencesFor?: (unit: number) => Promise<string[]>;
 };
 
 export function useNarrator(opts: Options) {
@@ -81,15 +86,17 @@ export function useNarrator(opts: Options) {
     sentCache.current.clear();
     spans.current.clear();
     rectCache.current.clear();
-  }, [opts.pdf]);
+  }, [opts.pdf, opts.sentencesFor]);
 
   /* ---------- data ---------- */
   const sentences = useCallback((page: number) => {
     let p = sentCache.current.get(page);
     if (!p) {
       const pdf = o.current.pdf;
-      if (!pdf) return Promise.reject(new Error("The book isn't loaded yet."));
-      p = pageSentences(pdf, page);
+      const fromBook = o.current.sentencesFor;
+      if (fromBook) p = fromBook(page);
+      else if (!pdf) return Promise.reject(new Error("The book isn't loaded yet."));
+      else p = pageSentences(pdf, page);
       sentCache.current.set(page, p);
       p.catch(() => sentCache.current.delete(page));
     }
@@ -439,7 +446,7 @@ export function useNarrator(opts: Options) {
 
   // Mark the sentence being read once its page's text layer is on screen.
   useEffect(() => {
-    if (!pos || !open) {
+    if (!pos || !open || o.current.sentencesFor) {
       setCurrent(null);
       return;
     }

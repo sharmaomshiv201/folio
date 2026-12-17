@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Folio",
-  description: "A quiet place to read your PDFs.",
+  description: "A quiet place to read your PDF and EPUB books.",
 };
 
 export const viewport: Viewport = {
