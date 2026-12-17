@@ -16,7 +16,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import tts
+from . import classics, tts
+from .accounts import ClientIpThrottle
 
 from .models import Book, Highlight
 from .epub import is_epub, looks_like_epub, read_epub
@@ -81,6 +82,25 @@ def local_copy(field):
 
 def health(request):
     return JsonResponse({"ok": True})
+
+
+def describe(book, original_name, keep_title):
+    """Title, author, length and cover, read from the book itself."""
+    with local_copy(book.file) as path:
+        if book.format == Book.Format.EPUB:
+            meta = read_epub(path, original_name)
+            cover = meta["cover"]
+        else:
+            meta = read_metadata(path, original_name)
+            cover = render_cover(path)
+    if not keep_title:
+        book.title = meta["title"]
+    book.author = book.author or meta["author"]
+    book.page_count = meta["page_count"]
+    with transaction.atomic():
+        book.save()
+        if cover:
+            book.cover.save("cover.jpg", ContentFile(cover), save=True)
 
 
 class BookViewSet(viewsets.ModelViewSet):
@@ -165,22 +185,7 @@ class BookViewSet(viewsets.ModelViewSet):
         return Response(out.data, status=status.HTTP_201_CREATED)
 
     def _describe(self, book, original_name, keep_title):
-        """Title, author, length and cover, read from the book itself."""
-        with local_copy(book.file) as path:
-            if book.format == Book.Format.EPUB:
-                meta = read_epub(path, original_name)
-                cover = meta["cover"]
-            else:
-                meta = read_metadata(path, original_name)
-                cover = render_cover(path)
-        if not keep_title:
-            book.title = meta["title"]
-        book.author = book.author or meta["author"]
-        book.page_count = meta["page_count"]
-        with transaction.atomic():
-            book.save()
-            if cover:
-                book.cover.save("cover.jpg", ContentFile(cover), save=True)
+        describe(book, original_name, keep_title)
 
     @action(detail=True, methods=["get"], renderer_classes=[PassthroughRenderer])
     def file(self, request, pk=None):
@@ -245,4 +250,75 @@ class SpeechView(APIView):
             return Response({"detail": f"Couldn't read that aloud: {exc}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         resp = HttpResponse(audio, content_type="audio/wav")
         resp["Cache-Control"] = "private, max-age=86400"
+        return resp
+
+
+# ---- Free classics (Project Gutenberg) --------------------------------------
+
+UNAVAILABLE = "The free library isn't reachable right now. Try again in a minute."
+
+
+class ClassicsSearchView(APIView):
+    """Search Gutenberg's free books (or list the most read). Open to everyone."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ClientIpThrottle]
+    throttle_scope = "classics"
+
+    def get(self, request):
+        try:
+            page = int(request.query_params.get("page", 1))
+        except ValueError:
+            page = 1
+        try:
+            return Response(classics.search(request.query_params.get("search", ""), page))
+        except classics.Unavailable:
+            return Response({"detail": UNAVAILABLE}, status=503)
+
+
+class ClassicAddView(APIView):
+    """Fetch a free book from Gutenberg straight into the reader's library."""
+
+    def post(self, request, gid: int):
+        source = f"gutenberg:{gid}"
+        mine = Book.objects.annotate(highlight_count=Count("highlights"))
+        existing = mine.filter(owner=request.user, source=source).first()
+        if existing:
+            return Response(BookSerializer(existing, context={"request": request}).data)
+        try:
+            card = classics.book(gid)
+            data = classics.download(card)
+        except LookupError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        except classics.Unavailable:
+            return Response({"detail": UNAVAILABLE}, status=503)
+        book = Book(owner=request.user, format=Book.Format.EPUB, title=card["title"], author=card["author"], source=source)
+        book.file.save(f"{gid}.epub", ContentFile(data), save=False)
+        try:
+            describe(book, f"{gid}.epub", keep_title=True)
+        except Exception:
+            book.file.delete(save=False)
+            raise
+        return Response(BookSerializer(mine.get(pk=book.pk), context={"request": request}).data, status=201)
+
+
+class ClassicFileView(APIView):
+    """A free book's EPUB, for guests whose books live in their own browser."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ClientIpThrottle]
+    throttle_scope = "guest"
+
+    def get(self, request, gid: int):
+        try:
+            card = classics.book(gid)
+            data = classics.download(card)
+        except LookupError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        except classics.Unavailable:
+            return Response({"detail": UNAVAILABLE}, status=503)
+        resp = HttpResponse(data, content_type="application/epub+zip")
+        safe = "".join(ch for ch in card["title"] if ch.isalnum() or ch in " -_")[:80].strip() or "book"
+        resp["Content-Disposition"] = f'attachment; filename="{safe}.epub"'
+        resp["X-Folio-Title"] = card["title"].encode("ascii", "ignore").decode()[:200]
         return resp

@@ -80,3 +80,13 @@ export const SkipForward = (p: P) => (
 export const Speaker = (p: P) => (
   <svg {...base} {...p}><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
 );
+export const Search = (p: P) => (
+  <svg {...base} {...p}><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></svg>
+);
+/** An open dictionary: look up a word. */
+export const Define = (p: P) => (
+  <svg {...base} {...p}><path d="M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5V19.5" /><path d="M7 9h2.5M7 12h2.5M14.5 9H17" /></svg>
+);
+export const Volume = (p: P) => (
+  <svg {...base} {...p}><path d="M5 9.5h3l4-3.5v12l-4-3.5H5z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+);

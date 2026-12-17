@@ -52,6 +52,11 @@ export default function Privacy() {
         only to run Folio. Your documents are not shared with anyone else.
       </p>
       <p>
+        When you look up a word, that word (only the word, not the book) goes to the Free Dictionary API
+        (dictionaryapi.dev) for its meaning and to MyMemory (Translated) for its translation. Free classics come from
+        Project Gutenberg through Gutendex.
+      </p>
+      <p>
         If you choose to download the reading voices, your browser fetches them from Hugging Face and jsDelivr,
         which see an ordinary download request. The voices run on your own device, so the text being read never
         leaves it.

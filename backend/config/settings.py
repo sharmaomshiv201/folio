@@ -162,7 +162,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["library.csrf.FolioSessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_THROTTLE_RATES": {"auth": "10/min", "guest": "30/hour"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "10/min", "guest": "30/hour", "classics": "240/hour"},
 }
 
 # ---- Production hardening ---------------------------------------------------

@@ -2,7 +2,7 @@ from django.urls import re_path
 from rest_framework.routers import DefaultRouter
 
 from .accounts import DeleteAccountView, GoogleLoginView, GuestClaimView, LoginView, LogoutView, SessionView, SignupView
-from .views import BookViewSet, HighlightViewSet, SpeechView, health
+from .views import BookViewSet, ClassicAddView, ClassicFileView, ClassicsSearchView, HighlightViewSet, SpeechView, health
 
 
 class OptionalSlashRouter(DefaultRouter):
@@ -27,4 +27,7 @@ urlpatterns = [
     re_path(r"^auth/google/?$", GoogleLoginView.as_view(), name="google-login"),
     re_path(r"^auth/delete/?$", DeleteAccountView.as_view(), name="delete-account"),
     re_path(r"^guest/claim/?$", GuestClaimView.as_view(), name="guest-claim"),
+    re_path(r"^classics/?$", ClassicsSearchView.as_view(), name="classics"),
+    re_path(r"^classics/(?P<gid>[0-9]{1,7})/add/?$", ClassicAddView.as_view(), name="classic-add"),
+    re_path(r"^classics/(?P<gid>[0-9]{1,7})/file/?$", ClassicFileView.as_view(), name="classic-file"),
 ] + router.urls

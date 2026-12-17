@@ -6,7 +6,9 @@ import { COLORS, storage, type Book, type Highlight, type HighlightColor } from 
 import { locateSentences, sectionSentences, sentenceRange } from "@/lib/epubNarration";
 import { canRunNatural } from "@/lib/naturalVoice";
 import { epubSnapshot, flipsAllowed, prepareFlip, type FlipControl } from "@/lib/pageFlip";
+import { canLookUp } from "@/lib/lookup";
 import { useDragTurn } from "@/lib/useDragTurn";
+import WordLookup from "./WordLookup";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { useNarrator } from "@/lib/useNarrator";
@@ -95,6 +97,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const [pending, setPending] = useState<Popover | null>(null);
   const [active, setActive] = useState<Active | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [lookup, setLookup] = useState<{ text: string; x: number; y: number } | null>(null);
   const [toc, setToc] = useState<Array<{ href: string; label: string }>>([]);
   // For page numbers: each chapter's length in characters, and how many fit on a page.
   const [chapterChars, setChapterChars] = useState<number[] | null>(null);
@@ -831,6 +834,12 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         if (pending || active) clearTransient();
         else setPanelOpen(false);
         break;
+      case "d":
+        if (pending && canLookUp(pending.text)) {
+          setLookup({ text: pending.text, x: pending.x, y: pending.y });
+          clearTransient();
+        }
+        break;
       case "1":
       case "2":
       case "3":
@@ -1022,6 +1031,20 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
               <I.Speaker width={16} height={16} />
             </button>
           )}
+          {canLookUp(pending.text) && (
+            <button
+              className="pop-btn"
+              onClick={() => {
+                const at = { text: pending.text, x: pending.x, y: pending.y };
+                clearTransient();
+                setLookup(at);
+              }}
+              title="Look up (D)"
+              aria-label="Look up meaning"
+            >
+              <I.Define width={16} height={16} />
+            </button>
+          )}
           <button className="pop-btn" onClick={() => copy(pending.text)} title="Copy" aria-label="Copy">
             <I.Copy width={16} height={16} />
           </button>
@@ -1061,6 +1084,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
       />
 
       {narr.open && <NarratorBar n={narr} lifted={showChrome} />}
+      {lookup && <WordLookup text={lookup.text} x={lookup.x} y={lookup.y} onClose={() => setLookup(null)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

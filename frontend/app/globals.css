@@ -2070,3 +2070,237 @@ button {
 .book {
   position: relative;
 }
+
+/* ==========================================================================
+   Free classics (Project Gutenberg) on the library page.
+   ========================================================================== */
+.classics {
+  margin-top: 84px;
+}
+.classics-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  margin: -6px 0 36px;
+  padding: 0 16px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  color: var(--muted);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.classics-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.classics-search input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+}
+.classics-search input::placeholder {
+  color: var(--muted);
+}
+.classics-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.classics-note {
+  margin: -16px 0 28px;
+  font-size: 13.5px;
+}
+.book-card.classic .cover-box {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+.book-card.classic .cover-box:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.classic-btn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink);
+  transition: background 0.2s, border-color 0.2s;
+}
+.classic-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.classic-btn:disabled {
+  color: var(--muted);
+}
+.classics-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 44px;
+}
+
+/* ==========================================================================
+   Look up a word: meaning, pronunciation, Hindi / English.
+   ========================================================================== */
+.lookup {
+  position: fixed;
+  z-index: 60;
+  width: min(360px, calc(100vw - 20px));
+  max-height: min(440px, 70vh);
+  overflow: auto;
+  padding: 16px 18px 14px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.06);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+  transform: translate(-50%, -100%);
+  animation: pop-in 0.22s var(--ease) both;
+  user-select: text;
+}
+.lookup.below {
+  transform: translate(-50%, 0);
+}
+.lookup-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-right: 26px;
+}
+.lookup-word {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.lookup-phon {
+  color: var(--muted);
+  font-size: 13px;
+}
+.lookup-say {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--accent);
+  transition: background 0.2s;
+}
+.lookup-say:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.lookup-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+.lookup-close:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.lookup-tr {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 12px 0 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.lookup-lang {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lookup-tr-text {
+  font-size: 15px;
+}
+.lookup-tr-text.deva {
+  font-size: 17px;
+  font-family: "Noto Sans Devanagari", "Kohinoor Devanagari", "Mangal", var(--sans, system-ui), sans-serif;
+}
+.lookup-body {
+  margin-top: 10px;
+}
+.lookup-pos + .lookup-pos {
+  margin-top: 10px;
+}
+.lookup-pos-name {
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.lookup-pos ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.lookup-pos li + li {
+  margin-top: 4px;
+}
+.lookup-ex {
+  color: var(--muted);
+  font-style: italic;
+}
+.lookup-none {
+  margin: 6px 0 2px;
+}
+.lookup-wait {
+  display: block;
+  width: 40%;
+  height: 10px;
+  margin: 6px 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+.lookup-wait.wide {
+  width: 85%;
+}
+.lookup-tr .lookup-wait {
+  display: inline-block;
+  width: 90px;
+  margin: 0;
+}
+/* Phones: a sheet along the bottom, clear of the word. */
+@media (max-width: 560px) {
+  .lookup,
+  .lookup.below {
+    left: 10px !important;
+    right: 10px;
+    top: auto !important;
+    bottom: 12px;
+    width: auto;
+    transform: none;
+  }
+}

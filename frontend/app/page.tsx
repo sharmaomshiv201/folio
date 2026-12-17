@@ -6,6 +6,7 @@ import { api, ApiError, auth, formatOf, looksLikeBook, MIME, progressOf, type Bo
 import { addLocal, getLocalFile, listLocal, removeLocal, type LocalBook } from "@/lib/local";
 import { setSession, useSession } from "@/lib/session";
 import * as I from "@/components/icons";
+import Classics from "@/components/Classics";
 import { SiteFooter } from "@/components/LegalPage";
 
 type Upload = { key: string; name: string; progress: number | null; error?: string };
@@ -94,7 +95,7 @@ export default function Library() {
   const books: Book[] | null = session ? (user ? remote : local) : null;
 
   /* ---------- adding books ---------- */
-  const addAsGuest = useCallback(async (file: File) => {
+  const addAsGuest = useCallback(async (file: File): Promise<Book | null> => {
     const key = `${file.name}-${Math.random()}`;
     setUploads((u) => [...u, { key, name: file.name, progress: null }]);
     try {
@@ -103,10 +104,12 @@ export default function Library() {
       });
       setLocal((l) => [book, ...(l ?? []).filter((b) => b.id !== book.id)]);
       setUploads((u) => u.filter((x) => x.key !== key));
+      return book;
     } catch (e) {
       setUploads((u) => u.filter((x) => x.key !== key));
       if (e instanceof ApiError && e.code === "guest_limit") setNotice({ kind: "limit", text: e.message });
       else setNotice({ kind: "error", text: (e as Error).message || "Couldn't open that book." });
+      return null;
     }
   }, []);
 
@@ -418,6 +421,16 @@ export default function Library() {
             ))}
           </ul>
         </section>
+      )}
+
+      {session && (
+        <Classics
+          signedIn={!!user}
+          books={books ?? []}
+          onAdded={(b) => setRemote((list) => [b, ...(list ?? []).filter((x) => x.id !== b.id)])}
+          addToBrowser={addAsGuest}
+          onError={(text) => setNotice({ kind: "error", text })}
+        />
       )}
 
       <SiteFooter />

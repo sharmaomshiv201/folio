@@ -10,7 +10,9 @@ import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { canRunNatural } from "@/lib/naturalVoice";
 import { flipsAllowed, pdfSnapshot, prepareFlip, type FlipControl } from "@/lib/pageFlip";
+import { canLookUp } from "@/lib/lookup";
 import { useDragTurn } from "@/lib/useDragTurn";
+import WordLookup from "./WordLookup";
 import { useNarrator } from "@/lib/useNarrator";
 import HighlightsPanel from "./HighlightsPanel";
 import NarratorBar from "./NarratorBar";
@@ -65,6 +67,7 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
   const [dir, setDir] = useState<1 | -1>(1);
   // A page curl in progress: the spread underneath doesn't slide in as well.
   const [flipping, setFlipping] = useState(false);
+  const [lookup, setLookup] = useState<{ text: string; x: number; y: number } | null>(null);
   const flipRef = useRef<FlipControl | null>(null);
   const bookElRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
@@ -572,6 +575,14 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
           if (pending || active) clearTransient();
           else setPanelOpen(false);
           break;
+        case "d": {
+          const t = pending?.parts.map((p) => p.text).join(" ") ?? "";
+          if (pending && canLookUp(t)) {
+            setLookup({ text: t, x: pending.x, y: pending.y });
+            clearTransient();
+          }
+          break;
+        }
         case "1":
         case "2":
         case "3":
@@ -1011,6 +1022,20 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
               <I.Speaker width={16} height={16} />
             </button>
           )}
+          {canLookUp(pendingText) && (
+            <button
+              className="pop-btn"
+              onClick={() => {
+                const at = { text: pendingText, x: pending.x, y: pending.y };
+                clearTransient();
+                setLookup(at);
+              }}
+              title="Look up (D)"
+              aria-label="Look up meaning"
+            >
+              <I.Define width={16} height={16} />
+            </button>
+          )}
           <button className="pop-btn" onClick={() => copy(pendingText)} title="Copy" aria-label="Copy">
             <I.Copy width={16} height={16} />
           </button>
@@ -1051,6 +1076,7 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
 
       {narr.open && <NarratorBar n={narr} lifted={showChrome} />}
 
+      {lookup && <WordLookup text={lookup.text} x={lookup.x} y={lookup.y} onClose={() => setLookup(null)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

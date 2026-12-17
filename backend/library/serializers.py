@@ -17,9 +17,9 @@ class BookSerializer(serializers.ModelSerializer):
         fields = [
             "id", "title", "author", "file", "file_url", "cover_url",
             "page_count", "last_page", "created_at", "last_opened_at", "highlight_count",
-            "format", "location", "progress",
+            "format", "location", "progress", "source",
         ]
-        read_only_fields = ["page_count", "created_at", "last_opened_at", "format"]
+        read_only_fields = ["page_count", "created_at", "last_opened_at", "format", "source"]
         extra_kwargs = {
             "file": {"write_only": True},
             "title": {"required": False},

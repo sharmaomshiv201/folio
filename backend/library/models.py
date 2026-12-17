@@ -37,6 +37,8 @@ class Book(models.Model):
     # EPUB only: where the reader stopped (an EPUB CFI) and how far through, 0..1.
     location = models.CharField(max_length=2000, blank=True)
     progress = models.FloatField(default=0)
+    # Where a book came from when Folio fetched it, e.g. "gutenberg:1342".
+    source = models.CharField(max_length=40, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_opened_at = models.DateTimeField(null=True, blank=True)
 

@@ -3,6 +3,9 @@ export type BookId = number | string;
 
 export type BookFormat = "pdf" | "epub";
 
+export type Classic = { id: number; title: string; author: string; languages: string[]; cover: string | null; downloads: number };
+export type ClassicsPage = { results: Classic[]; more: boolean };
+
 export type Book = {
   id: BookId;
   /** Older guest books saved before EPUB support have no format: they are PDFs. */
@@ -19,6 +22,8 @@ export type Book = {
   /** EPUB: where the reader stopped (an EPUB CFI), and how far through (0..1). */
   location?: string;
   progress?: number;
+  /** Where Folio fetched it from, e.g. "gutenberg:1342". */
+  source?: string;
 };
 
 export const formatOf = (b: Pick<Book, "format">): BookFormat => b.format ?? "pdf";
@@ -173,6 +178,17 @@ function putFile(url: string, file: Blob, headers: Record<string, string>, onPro
 
 export const api = {
   books: () => fetch("/api/books", { cache: "no-store" }).then(json<Book[]>),
+  /** Free classics from Project Gutenberg (the most read, without a search). */
+  classics: (search: string, page = 1) =>
+    fetch(`/api/classics?${new URLSearchParams({ search, page: String(page) })}`).then(json<ClassicsPage>),
+  /** Fetch a free classic straight into the signed-in reader's library. */
+  addClassic: (id: number) => fetch(`/api/classics/${id}/add`, send("POST")).then(json<Book>),
+  /** A free classic's EPUB, for a guest's browser library. */
+  classicFile: async (id: number) => {
+    const r = await fetch(`/api/classics/${id}/file`);
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
   book: (id: BookId) => fetch(`/api/books/${id}`, { cache: "no-store" }).then(json<Book>),
   deleteAccount: (confirm: string) => fetch("/api/auth/delete", send("POST", { confirm })).then(json<void>),
   updateBook: (id: BookId, data: Partial<Pick<Book, "title" | "author" | "last_page" | "location" | "progress">>) =>
