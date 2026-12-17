@@ -459,6 +459,10 @@ class FakeResponse:
         for i in range(0, len(self.body), n):
             yield self.body[i : i + n]
 
+    def _with_content(self):
+        self.content = self.body
+        return self
+
     def __enter__(self):
         return self
 
@@ -466,15 +470,21 @@ class FakeResponse:
         return False
 
 
-def gutendex_book(gid, title="Pride and Prejudice", epub_host="www.gutenberg.org", copyright=False):
-    return {
-        "id": gid, "title": title, "authors": [{"name": "Austen, Jane"}], "languages": ["en"], "copyright": copyright,
-        "download_count": 70000,
-        "formats": {
-            "application/epub+zip": f"https://{epub_host}/ebooks/{gid}.epub3.images",
-            "image/jpeg": f"https://www.gutenberg.org/cache/epub/{gid}/pg{gid}.cover.medium.jpg",
-        },
-    }
+def catalogue_csv(extra_rows=1200):
+    import csv
+    import gzip
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Text#", "Type", "Issued", "Title", "Language", "Authors", "Subjects", "LoCC", "Bookshelves"])
+    w.writerow([1342, "Text", "1998-06-01", "Pride and Prejudice", "en", "Austen, Jane, 1775-1817", "", "", ""])
+    w.writerow([84, "Text", "1993-10-01", "Frankenstein; Or, The Modern Prometheus", "en", "Shelley, Mary Wollstonecraft, 1797-1851", "", "", ""])
+    w.writerow([158, "Text", "1994-08-01", "Emma", "en", "Austen, Jane, 1775-1817", "", "", ""])
+    w.writerow([9999, "Sound", "2005-01-01", "An audio book", "en", "Reader, A.", "", "", ""])
+    w.writerow([4242, "Text", "2001-01-01", "Persuasion and Other Tales", "en", "Doe, Jane [Editor]; Roe, Richard, 1800-1870", "", "", ""])
+    for i in range(extra_rows):
+        w.writerow([100000 + i, "Text", "2010-01-01", f"Filler volume {i}", "en", "Somebody, Some", "", "", ""])
+    return gzip.compress(buf.getvalue().encode())
 
 
 class ClassicsTests(Base):
@@ -485,42 +495,59 @@ class ClassicsTests(Base):
 
     def fake(self, url, params=None, headers=None, timeout=None, stream=False):
         self.calls.append(url)
-        if url == "https://gutendex.com/books":
-            return FakeResponse(data={"next": "x", "results": [
-                gutendex_book(1342), gutendex_book(1, "No epub here") | {"formats": {}}, gutendex_book(2, "Still in copyright", copyright=True),
-            ]})
-        if url == "https://gutendex.com/books/1342":
-            return FakeResponse(data=gutendex_book(1342))
-        if url == "https://gutendex.com/books/666":
-            return FakeResponse(data=gutendex_book(666, "Evil", epub_host="evil.example.com"))
-        if url.startswith("https://www.gutenberg.org/ebooks/1342"):
-            return FakeResponse(body=self.epub, url=url)
+        if url.endswith("pg_catalog.csv.gz"):
+            return FakeResponse(body=catalogue_csv())._with_content()
+        if url == "https://www.gutenberg.org/ebooks/1342.epub3.images":
+            return FakeResponse(body=self.epub, url="https://www.gutenberg.org/cache/epub/1342/pg1342-images-3.epub")
+        if url == "https://www.gutenberg.org/ebooks/84.epub3.images":
+            return FakeResponse(body=b"<html>not a book</html>", url="https://evil.example.com/x")
         return FakeResponse(status=404)
 
-    def test_search_shows_free_epubs_only_and_caches(self):
+    def load(self):
         from unittest import mock
 
+        from library import classics
+
+        with mock.patch("library.classics.requests.get", side_effect=self.fake):
+            return classics.load_catalogue(force=True)
+
+    def test_catalogue_loads_and_search_is_local(self):
+        from unittest import mock
+
+        self.assertGreater(self.load(), 1000)
+        self.calls.clear()
         c = APIClient()
         with mock.patch("library.classics.requests.get", side_effect=self.fake):
             r = c.get("/api/classics", {"search": "austen"})
-            c.get("/api/classics", {"search": "austen"})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual([b["id"] for b in r.json()["results"]], [1342])
+        self.assertEqual([b["title"] for b in r.json()["results"]], ["Pride and Prejudice", "Emma"])
         self.assertEqual(r.json()["results"][0]["author"], "Jane Austen")
-        self.assertTrue(r.json()["more"])
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls, [])  # nothing fetched to search
+        both = c.get("/api/classics", {"search": "persuasion roe"}).json()["results"]
+        self.assertEqual(both[0]["author"], "Jane Doe, Richard Roe")
+        self.assertNotIn("An audio book", str(c.get("/api/classics", {"search": "audio"}).json()))
 
-    def test_search_unreachable(self):
-        import requests
+    def test_popular_shelf_before_and_after_catalogue(self):
+        before = APIClient().get("/api/classics").json()
+        self.assertEqual(before["results"][0]["title"], "Pride and Prejudice")
+        self.assertTrue(before["results"][0]["cover"].startswith("https://www.gutenberg.org/"))
+        self.load()
+        after = APIClient().get("/api/classics").json()["results"]
+        self.assertEqual([b["id"] for b in after[:2]], [1342, 84])
+
+    def test_weekly_refresh_only(self):
         from unittest import mock
 
-        with mock.patch("library.classics.requests.get", side_effect=requests.ConnectionError()):
-            r = APIClient().get("/api/classics")
-        self.assertEqual(r.status_code, 503)
+        from library import classics
+
+        self.load()
+        with mock.patch("library.classics.requests.get", side_effect=self.fake):
+            self.assertEqual(classics.load_catalogue(), 0)
 
     def test_add_to_library_once(self):
         from unittest import mock
 
+        self.load()
         c = self.signup()
         with mock.patch("library.classics.requests.get", side_effect=self.fake):
             r = c.post("/api/classics/1342/add")
@@ -529,21 +556,25 @@ class ClassicsTests(Base):
         b = r.json()
         self.assertEqual((b["format"], b["title"], b["author"], b["source"]), ("epub", "Pride and Prejudice", "Jane Austen", "gutenberg:1342"))
         self.assertIsNotNone(b["cover_url"])
-        self.assertEqual(again.status_code, 200)
         self.assertEqual(again.json()["id"], b["id"])
         self.assertEqual(sum(1 for u in self.calls if "/ebooks/" in u), 1)
 
     def test_add_needs_an_account(self):
         self.assertIn(APIClient(enforce_csrf_checks=True).post("/api/classics/1342/add").status_code, (401, 403))
 
-    def test_only_gutenberg_files_are_fetched(self):
+    def test_refuses_files_from_elsewhere(self):
         from unittest import mock
 
         c = self.signup()
         with mock.patch("library.classics.requests.get", side_effect=self.fake):
-            r = c.post("/api/classics/666/add")
-        self.assertEqual(r.status_code, 400)
-        self.assertFalse(any("evil" in u for u in self.calls))
+            r = c.post("/api/classics/84/add")
+        self.assertEqual(r.status_code, 503)
+        self.assertFalse(Book.objects.filter(source="gutenberg:84").exists())
+
+    def test_unknown_book_once_catalogue_is_loaded(self):
+        self.load()
+        c = self.signup()
+        self.assertEqual(c.post("/api/classics/7777777/add").status_code, 400)
 
     def test_guest_gets_the_file(self):
         from unittest import mock

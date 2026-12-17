@@ -3,7 +3,7 @@ export type BookId = number | string;
 
 export type BookFormat = "pdf" | "epub";
 
-export type Classic = { id: number; title: string; author: string; languages: string[]; cover: string | null; downloads: number };
+export type Classic = { id: number; title: string; author: string; cover: string | null };
 export type ClassicsPage = { results: Classic[]; more: boolean };
 
 export type Book = {

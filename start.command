@@ -92,6 +92,8 @@ for entry in \
   fi
 done
 
+# Free classics: a weekly copy of Gutenberg's catalogue, fetched in the background.
+.venv/bin/python manage.py load_classics >"$LOGS/classics.log" 2>&1 &
 .venv/bin/python manage.py runserver 127.0.0.1:8000 >"$LOGS/backend.log" 2>&1 &
 BACKEND=$!
 

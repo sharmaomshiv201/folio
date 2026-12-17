@@ -116,7 +116,23 @@ export default function Classics({ signedIn, books, onAdded, addToBrowser, onErr
                 <div className="cover">
                   {c.cover ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={c.cover} alt="" loading="lazy" draggable={false} />
+                    <img
+                      src={c.cover}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      onError={(e) => {
+                        // No cover on Gutenberg: show the title instead.
+                        const box = e.currentTarget.parentElement;
+                        e.currentTarget.remove();
+                        if (box && !box.querySelector(".cover-blank")) {
+                          const blank = document.createElement("div");
+                          blank.className = "cover-blank serif";
+                          blank.textContent = c.title;
+                          box.appendChild(blank);
+                        }
+                      }}
+                    />
                   ) : (
                     <div className="cover-blank serif">{c.title}</div>
                   )}

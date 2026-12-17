@@ -53,8 +53,8 @@ export default function Privacy() {
       </p>
       <p>
         When you look up a word, that word (only the word, not the book) goes to the Free Dictionary API
-        (dictionaryapi.dev) for its meaning and to MyMemory (Translated) for its translation. Free classics come from
-        Project Gutenberg through Gutendex.
+        (dictionaryapi.dev) for its meaning and to MyMemory (Translated) for its translation. Free classics are downloaded from
+        Project Gutenberg (gutenberg.org) when you add one.
       </p>
       <p>
         If you choose to download the reading voices, your browser fetches them from Hugging Face and jsDelivr,

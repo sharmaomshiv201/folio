@@ -85,3 +85,18 @@ class GuestUpload(models.Model):
 
     def __str__(self):
         return f"{self.ip_hash[:10]}… {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class ClassicBook(models.Model):
+    """One entry of Project Gutenberg's catalogue, kept here so search never waits on anyone."""
+
+    id = models.PositiveIntegerField(primary_key=True)  # Gutenberg's book number
+    title = models.CharField(max_length=500)
+    author = models.CharField(max_length=500, blank=True)
+    language = models.CharField(max_length=40, blank=True)
+    # Place among the best-known classics (shown before any search); null for the rest.
+    rank = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    loaded_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["rank", "title"]
