@@ -15,6 +15,7 @@ frontend/tsconfig.tsbuildinfo
 frontend/public/pdf.worker.min.mjs
 frontend/public/voice/kokoro.web.js
 frontend/public/voice/*.wasm
+frontend/public/voice/ort-*.mjs
 
 .DS_Store
 .logs/

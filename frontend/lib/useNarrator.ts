@@ -35,6 +35,12 @@ type Options = {
    * marks the sentence being read itself, so no page rectangles are worked out.
    */
   sentencesFor?: (unit: number) => Promise<string[]>;
+  /**
+   * EPUB: a chapter spans many screens, so "on this page" is finer than "in this
+   * chapter". The first sentence on screen, and whether a sentence is on screen.
+   */
+  pageStart?: () => Promise<NarrPos | null>;
+  onScreen?: (pos: NarrPos) => boolean;
 };
 
 export function useNarrator(opts: Options) {
@@ -261,9 +267,13 @@ export function useNarrator(opts: Options) {
   );
 
   const firstVisible = () => o.current.visible[0] ?? 1;
-  const resumePoint = (): NarrPos => {
+  const shown = (p: NarrPos) => (o.current.onScreen ? o.current.onScreen(p) : o.current.visible.includes(p.page));
+  /** Where to read from: the last sentence if it's still on screen, else the top of this page. */
+  const resumePoint = async (): Promise<NarrPos> => {
     const p = posRef.current;
-    return p && o.current.visible.includes(p.page) ? p : { page: firstVisible(), idx: 0 };
+    if (p && shown(p)) return p;
+    const top = await o.current.pageStart?.().catch(() => null);
+    return top ?? { page: firstVisible(), idx: 0 };
   };
 
   /* ---------- controls ---------- */
@@ -292,15 +302,16 @@ export function useNarrator(opts: Options) {
     a.play().catch(() => {});
   };
 
-  const resume = () => {
+  const resume = async () => {
     const p = posRef.current;
-    if (pausedMidClip.current && audio.current && p && o.current.visible.includes(p.page)) {
+    if (pausedMidClip.current && audio.current && p && shown(p)) {
       pausedMidClip.current = false;
       setStatus("playing");
       audio.current.play().catch(() => playFrom(p.page, p.idx));
       return;
     }
-    const r = resumePoint();
+    pausedMidClip.current = false;
+    const r = await resumePoint();
     playFrom(r.page, r.idx);
   };
 
@@ -375,9 +386,9 @@ export function useNarrator(opts: Options) {
     setPos(null);
   };
 
-  const skip = (delta: 1 | -1) => {
+  const skip = async (delta: 1 | -1) => {
     unlock();
-    const p = posRef.current ?? resumePoint();
+    const p = posRef.current ?? (await resumePoint());
     playFrom(p.page, p.idx + delta);
   };
 
@@ -438,6 +449,7 @@ export function useNarrator(opts: Options) {
   useEffect(() => {
     const p = posRef.current;
     const s = statusRef.current;
+    if (o.current.pageStart) return; // EPUB: the reader calls followPage() itself
     if (!p || o.current.visible.length === 0) return;
     if (o.current.visible.includes(p.page)) return;
     if (s === "playing" || s === "loading") playFrom(firstVisible(), 0);
@@ -516,6 +528,21 @@ export function useNarrator(opts: Options) {
     };
   }, [open, status]);
 
+  /** EPUB: the reader turned the page while listening; read from the top of it. */
+  const followPage = async () => {
+    const s = statusRef.current;
+    if (!open || (s !== "playing" && s !== "loading")) return;
+    if (posRef.current && shown(posRef.current)) return; // still on screen: keep reading
+    // Stop first, so the old page's next sentence can't pull the book back
+    // while the new page's sentences are found.
+    run.current++;
+    stopAudio();
+    pausedMidClip.current = false;
+    setStatus("loading");
+    const top = await o.current.pageStart?.().catch(() => null);
+    playFrom(top?.page ?? firstVisible(), top?.idx ?? 0);
+  };
+
   const resumeRef = useRef(resume);
   const pauseRef = useRef(pause);
   const skipRef = useRef(skip);
@@ -540,6 +567,7 @@ export function useNarrator(opts: Options) {
     current,
     toggle,
     close,
+    followPage,
     offer,
     pack,
     packProgress,

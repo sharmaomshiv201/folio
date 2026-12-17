@@ -38,7 +38,17 @@ const clampSize = (s: number) => Math.min(SIZES[SIZES.length - 1], Math.max(SIZE
 type Popover = { cfi: string; text: string; section: number; x: number; y: number };
 type Active = { id: number; x: number; y: number };
 type Loaded = { book: Book; file: string; highlights: Highlight[] };
-type Place = { cfi: string; section: number; atStart: boolean; atEnd: boolean; percent: number };
+type Place = {
+  cfi: string;
+  section: number;
+  atStart: boolean;
+  atEnd: boolean;
+  percent: number;
+  /** Pages within this chapter on screen (first and last), and the chapter's length in pages. */
+  pageA: number;
+  pageB: number;
+  pagesHere: number;
+};
 
 const cfiCompare = new EpubCFI();
 
@@ -86,6 +96,10 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const [active, setActive] = useState<Active | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toc, setToc] = useState<Array<{ href: string; label: string }>>([]);
+  // For page numbers: each chapter's length in characters, and how many fit on a page.
+  const [chapterChars, setChapterChars] = useState<number[] | null>(null);
+  const [perPage, setPerPage] = useState<{ key: string; chars: number; from: number } | null>(null);
+  const [measured, setMeasured] = useState<{ key: string; pages: Record<number, number> }>({ key: "", pages: {} });
 
   const stageRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
@@ -100,6 +114,14 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const bookElRef = useRef<HTMLDivElement>(null);
   const turnDir = useRef(0);
+  // Set when the reader moves through the book (turns, drags, jumps), so
+  // read-aloud follows them; its own page moves don't set it.
+  const readerMoved = useRef(false);
+  const lastCfi = useRef("");
+  const followRef = useRef<() => void>(() => {});
+  // The reader just turned the page while listening: don't pull the book back to
+  // the sentence being read; read-aloud moves to the new page instead.
+  const following = useRef(false);
   const marginRef = useRef(48);
   const activeRef = useRef<Active | null>(null);
   activeRef.current = active;
@@ -194,13 +216,25 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
             turnDir.current = 0;
           }
           const pct = ebook!.locations.length() ? ebook!.locations.percentageFromCfi(loc.start.cfi) : null;
+          const same = loc.end.index === loc.start.index;
           setPlace({
             cfi: loc.start.cfi,
             section: loc.start.index + 1,
             atStart: !!loc.atStart,
             atEnd: !!loc.atEnd,
             percent: pct ?? loc.start.index / Math.max(1, (ebook!.spine as unknown as { spineItems: unknown[] }).spineItems.length),
+            pageA: loc.start.displayed.page,
+            pageB: same ? loc.end.displayed.page : loc.start.displayed.page,
+            pagesHere: loc.start.displayed.total,
           });
+          // The reader moved (not read-aloud): read-aloud follows to this page.
+          const moved = lastCfi.current !== loc.start.cfi;
+          lastCfi.current = loc.start.cfi;
+          if (readerMoved.current && moved) {
+            readerMoved.current = false;
+            following.current = true;
+            window.setTimeout(() => followRef.current(), 0);
+          }
         });
         rendition.on("selected", (cfi: string, contents: Contents) => {
           const range = contents.range(cfi);
@@ -245,6 +279,30 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         }
         if (!live) return;
         setReady(true);
+
+        // Each chapter's length, for page numbers. Kept for next time.
+        const charsKey = `folio:chars:${bookId}:${book.page_count}`;
+        let lengths: number[] | null = null;
+        try {
+          lengths = JSON.parse(storage.get(charsKey, "null"));
+        } catch {}
+        if (!lengths) {
+          const items = (ebook.spine as unknown as { spineItems: Array<{ load: (r: unknown) => Promise<Element> }> }).spineItems;
+          lengths = [];
+          for (const item of items) {
+            if (!live) return;
+            try {
+              const el = await item.load(ebook.load.bind(ebook));
+              const body = el.querySelector("body") ?? el;
+              lengths.push((body.textContent ?? "").replace(/\s+/g, " ").trim().length);
+            } catch {
+              lengths.push(0);
+            }
+          }
+          storage.set(charsKey, JSON.stringify(lengths));
+        }
+        if (!live) return;
+        setChapterChars(lengths);
 
         // Page-independent positions, for the progress bar. Kept for next time.
         const key = `folio:locs:${bookId}:${book.page_count}`;
@@ -331,6 +389,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     const r = rendRef.current;
     if (!r || (dir > 0 && p?.atEnd) || (dir < 0 && p?.atStart) || flipBusy.current) return;
     clearTransient();
+    readerMoved.current = true;
     const host = stageRef.current;
     const src = bookElRef.current;
     if (!flipsAllowed() || !host || !src) {
@@ -371,6 +430,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
       const src = bookElRef.current;
       if (!r || !host || !src) return null;
       clearTransient();
+      readerMoved.current = true;
       flipRef.current?.cancel();
       flipBusy.current = true;
       const flip = await prepareFlip({ host, source: src, snapshot: epubSnapshot(src), dir, two });
@@ -404,6 +464,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const goToPercent = (p: number) => {
     const b = bookRef.current;
     if (!b) return;
+    readerMoved.current = true;
     if (b.locations.length()) rendRef.current?.display(b.locations.cfiFromPercentage(Math.min(1, Math.max(0, p))));
     else goToSection(Math.min(sections, Math.max(1, Math.round(p * sections) + 1)));
   };
@@ -459,17 +520,108 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   }, []);
   const visible = useMemo(() => (place ? [place.section] : []), [place]);
   const pageEls = useRef(new Map<number, HTMLElement>());
+  const narrGoTo = useCallback(
+    (n: number) => {
+      goToSection(n);
+    },
+    [goToSection],
+  );
+  /** The sentences of the chapter on screen, with where each one sits. */
+  const located = async (contents: Contents, unit: number) => {
+    const list = await sentencesFor(unit);
+    const doc = contents.document as Document;
+    let cached = spansCache.current.get(doc);
+    if (!cached || cached.list !== list) {
+      cached = { list, spans: locateSentences(doc, list) };
+      spansCache.current.set(doc, cached);
+    }
+    return { doc, spans: cached.spans };
+  };
+  const onScreenNow = (contents: Contents, doc: Document, span: [number, number] | null) => {
+    const range = span ? sentenceRange(doc, span) : null;
+    const box = viewRef.current?.getBoundingClientRect();
+    const frame = (contents.window as Window).frameElement?.getBoundingClientRect();
+    if (!range || !box || !frame) return false;
+    return [...range.getClientRects()].some((r) => {
+      const x = frame.left + r.left + r.width / 2;
+      return r.width > 0 && x > box.left && x < box.right;
+    });
+  };
+  const chapterOnScreen = () => {
+    // Straight from epub.js: right after a turn, our own state may lag a moment.
+    const loc = rendRef.current?.currentLocation() as unknown as Location | undefined;
+    const sec = loc?.start ? loc.start.index + 1 : placeRef.current?.section;
+    const c = contentsOf(rendRef.current).find((x) => (x as unknown as { sectionIndex: number }).sectionIndex === (sec ?? 0) - 1);
+    return c && sec ? { contents: c, unit: sec } : null;
+  };
+  // Read-aloud starts at the top of the page you're on, not the chapter.
+  const pageStart = useCallback(async () => {
+    const here = chapterOnScreen();
+    if (!here) return null;
+    const { doc, spans } = await located(here.contents, here.unit);
+    const idx = spans.findIndex((sp) => onScreenNow(here.contents, doc, sp));
+    return { page: here.unit, idx: Math.max(0, idx) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const onScreen = useCallback((pos: { page: number; idx: number }) => {
+    const here = chapterOnScreen();
+    if (!here || here.unit !== pos.page) return false;
+    const doc = here.contents.document as Document;
+    const cached = spansCache.current.get(doc);
+    return cached ? onScreenNow(here.contents, doc, cached.spans[pos.idx] ?? null) : false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const narr = useNarrator({
     pdf: null,
     numPages: sections,
     visible,
-    goTo: goToSection,
+    goTo: narrGoTo,
+    pageStart,
+    onScreen,
     pageEls,
     book: { title: book.title, author: book.author, cover: book.cover_url },
     onMessage: (m) => flashRef.current(m),
     serverVoices,
     sentencesFor,
   });
+
+  followRef.current = () => {
+    narr.followPage().finally(() => {
+      following.current = false;
+    });
+  };
+
+  /* ---------- page numbers ---------- */
+  // A chapter's pages are counted exactly once it's on screen; the others are
+  // estimated from their length and how much text fits on a page right now.
+  const layoutKey = `${size}|${two}|${leafW}|${leafH}`;
+  useEffect(() => {
+    if (!place || !chapterChars) return;
+    const chars = chapterChars[place.section - 1] ?? 0;
+    const pages = place.pagesHere;
+    if (!pages) return;
+    setMeasured((m) =>
+      m.key === layoutKey
+        ? m.pages[place.section] === pages
+          ? m
+          : { key: m.key, pages: { ...m.pages, [place.section]: pages } }
+        : { key: layoutKey, pages: { [place.section]: pages } },
+    );
+    if (chars > 200)
+      setPerPage((pp) =>
+        !pp || pp.key !== layoutKey || pages > pp.from ? { key: layoutKey, chars: chars / pages, from: pages } : pp,
+      );
+  }, [place, chapterChars, layoutKey]);
+
+  const pageNumbers = useMemo(() => {
+    if (!place || !chapterChars || !perPage || perPage.key !== layoutKey || measured.key !== layoutKey) return null;
+    const count = (i: number) => measured.pages[i + 1] ?? Math.max(1, Math.round(chapterChars[i] / perPage.chars));
+    let before = 0;
+    for (let i = 0; i < place.section - 1; i++) before += count(i);
+    let total = before;
+    for (let i = place.section - 1; i < chapterChars.length; i++) total += count(i);
+    return { a: before + place.pageA, b: before + place.pageB, total };
+  }, [place, chapterChars, perPage, measured, layoutKey]);
 
   // Mark the sentence being read, and keep it on screen.
   const narrMark = useRef<string | null>(null);
@@ -506,9 +658,9 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         "fill-opacity": "1",
       });
       narrMark.current = cfi;
-      const box = viewRef.current?.getBoundingClientRect();
-      const at = screenRect(contents, range);
-      if (box && at && (at.left + 4 < box.left || at.left > box.right - 4)) r.display(cfi);
+      // Bring it into view only if no part of it is showing (a sentence can
+      // begin at the foot of one page and finish on the next).
+      if (!following.current && !onScreenNow(contents, doc, span)) r.display(cfi);
     })();
     return () => {
       cancelled = true;
@@ -652,9 +804,11 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         prev();
         break;
       case "Home":
+        readerMoved.current = true;
         goToSection(1);
         break;
       case "End":
+        readerMoved.current = true;
         goToSection(sections);
         break;
       case "h":
@@ -791,11 +945,17 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
           <div ref={bookElRef} className={`epub-book ${two ? "two" : "one"}${ready ? "" : " loading"}`} style={{ width: leafW, height: leafH }}>
             {two ? (
               <>
-                <div className="leaf left" style={{ width: leafW / 2, height: leafH, boxShadow: [...leftEdges, "var(--leaf-shadow)"].join(", ") }} />
-                <div className="leaf right" style={{ width: leafW / 2, height: leafH, boxShadow: [...rightEdges, "var(--leaf-shadow)"].join(", ") }} />
+                <div className="leaf left" style={{ width: leafW / 2, height: leafH, boxShadow: [...leftEdges, "var(--leaf-shadow)"].join(", ") }}>
+                  {pageNumbers && <div className="folio-num">{pageNumbers.a}</div>}
+                </div>
+                <div className="leaf right" style={{ width: leafW / 2, height: leafH, boxShadow: [...rightEdges, "var(--leaf-shadow)"].join(", ") }}>
+                  {pageNumbers && pageNumbers.b > pageNumbers.a && <div className="folio-num">{pageNumbers.b}</div>}
+                </div>
               </>
             ) : (
-              <div className="leaf single" style={{ width: leafW, height: leafH, boxShadow: [...leftEdges, ...rightEdges, "var(--leaf-shadow)"].join(", ") }} />
+              <div className="leaf single" style={{ width: leafW, height: leafH, boxShadow: [...leftEdges, ...rightEdges, "var(--leaf-shadow)"].join(", ") }}>
+                {pageNumbers && <div className="folio-num">{pageNumbers.a}</div>}
+              </div>
             )}
             {ready && (
               <>
@@ -821,8 +981,13 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
 
       <footer className="bottombar" onMouseEnter={() => (overChrome.current = true)} onMouseLeave={() => (overChrome.current = false)}>
         <div className="bottom-meta">
-          <span className="epub-chapter">{chapter || (place ? `Section ${place.section} of ${sections}` : "–")}</span>
-          <span className="muted">{place ? (place.atEnd ? "The end" : `${percent}%${locationsReady ? "" : " ·"}`) : ""}</span>
+          <span>
+            {pageNumbers ? (pageNumbers.b > pageNumbers.a ? `${pageNumbers.a}–${pageNumbers.b}` : pageNumbers.a) : "–"}
+            <span className="muted"> of {pageNumbers?.total ?? "–"}</span>
+          </span>
+          <span className="muted epub-chapter">
+            {place?.atEnd ? "The end" : [chapter, place ? `${percent}%` : ""].filter(Boolean).join(" · ")}
+          </span>
         </div>
         <input
           className="scrub"
@@ -884,7 +1049,10 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         highlights={highlights}
         onClose={() => setPanelOpen(false)}
         onJump={(h) => {
-          if (h.anchor) rendRef.current?.display(h.anchor);
+          if (h.anchor) {
+            readerMoved.current = true;
+            rendRef.current?.display(h.anchor);
+          }
           if (stage.w < 900) setPanelOpen(false);
         }}
         onRemove={remove}

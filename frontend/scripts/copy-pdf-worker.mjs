@@ -17,5 +17,7 @@ const kokoro = join(dirname(require.resolve("kokoro-js")), "kokoro.web.js");
 mkdirSync("public/voice", { recursive: true });
 copyFileSync(kokoro, "public/voice/kokoro.web.js");
 const ortDir = join(dirname(require.resolve("onnxruntime-web")), "..", "dist");
-copyFileSync(join(ortDir, "ort-wasm-simd-threaded.jsep.wasm"), "public/voice/ort-wasm-simd-threaded.jsep.wasm");
+// The speech engine: its WebAssembly and the script that starts it (both needed).
+for (const f of ["ort-wasm-simd-threaded.jsep.wasm", "ort-wasm-simd-threaded.jsep.mjs"])
+  copyFileSync(join(ortDir, f), `public/voice/${f}`);
 console.log("voice library copied to public/voice/");

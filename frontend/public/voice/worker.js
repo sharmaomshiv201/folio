@@ -109,7 +109,10 @@ self.onmessage = ({ data }) => {
   if (data.type === "load") {
     load().then(
       () => postMessage({ type: "ready" }),
-      (e) => postMessage({ type: "failed", message: String(e?.message || e) }),
+      (e) => {
+        console.error("Folio voices failed to load:", e);
+        postMessage({ type: "failed", message: String(e?.message || e) });
+      },
     );
     return;
   }
