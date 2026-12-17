@@ -38,6 +38,11 @@ export default function Privacy() {
           <strong>Cookies:</strong> one cookie keeps you signed in and one protects your requests from forgery.
           There are no tracking or advertising cookies.
         </li>
+        <li>
+          <strong>Visit counts:</strong> to see how many people use Folio, page views are counted with Vercel Web
+          Analytics. It uses no cookies and doesn&apos;t identify you; it records the page, country, browser and
+          device type.
+        </li>
       </ul>
 
       <h2 className="serif">Who else is involved</h2>
