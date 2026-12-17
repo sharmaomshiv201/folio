@@ -34,6 +34,7 @@ class Command(BaseCommand):
         try:
             client.put_bucket_cors(Bucket=settings.FOLIO_S3_BUCKET, CORSConfiguration={"CORSRules": [rule]})
         except Exception as exc:  # noqa: BLE001 - never block a deploy over this
-            self.stderr.write(f"Couldn't set the bucket's CORS rule: {exc}")
+            self.stderr.write(f"Couldn't set the bucket's CORS rule: {exc}. A Backblaze key limited to one "
+                              "bucket can't do this; run backend/scripts/set_b2_cors.py once instead.")
             return
         self.stdout.write(f"Bucket CORS rule set for: {', '.join(origins)}")
