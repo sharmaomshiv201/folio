@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COLORS, storage, type Book, type Highlight, type HighlightColor } from "@/lib/api";
 import { locateSentences, sectionSentences, sentenceRange } from "@/lib/epubNarration";
 import { canRunNatural } from "@/lib/naturalVoice";
+import { epubSnapshot, flipsAllowed, prepareFlip } from "@/lib/pageFlip";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { useNarrator } from "@/lib/useNarrator";
@@ -320,13 +321,41 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     void el.offsetWidth; // restart the animation
     el.classList.add(dir > 0 ? "turn-fwd" : "turn-back");
   }
-  const turn = (dir: 1 | -1) => {
+  const flipRef = useRef<{ play: () => Promise<void>; cancel: () => void } | null>(null);
+  const flipBusy = useRef(false);
+  useEffect(() => () => flipRef.current?.cancel(), []);
+  /** A turn by the reader: the page curls over the spine onto the next pages. */
+  const turn = async (dir: 1 | -1) => {
     const p = placeRef.current;
-    if (!rendRef.current || (dir > 0 && p?.atEnd) || (dir < 0 && p?.atStart)) return;
+    const r = rendRef.current;
+    if (!r || (dir > 0 && p?.atEnd) || (dir < 0 && p?.atStart) || flipBusy.current) return;
     clearTransient();
-    turnDir.current = dir;
-    if (dir > 0) rendRef.current.next();
-    else rendRef.current.prev();
+    const host = stageRef.current;
+    const src = bookElRef.current;
+    if (!flipsAllowed() || !host || !src) {
+      turnDir.current = dir;
+      if (dir > 0) r.next();
+      else r.prev();
+      return;
+    }
+    flipRef.current?.cancel();
+    flipBusy.current = true;
+    let flip: { play: () => Promise<void>; cancel: () => void } | null = null;
+    try {
+      flip = await prepareFlip({ host, source: src, snapshot: epubSnapshot(src), dir, two });
+      flipRef.current = flip;
+      await (dir > 0 ? r.next() : r.prev());
+    } catch {
+      flip?.cancel();
+    } finally {
+      flipBusy.current = false;
+    }
+    if (flip && flipRef.current === flip)
+      requestAnimationFrame(() =>
+        flip!.play().then(() => {
+          if (flipRef.current === flip) flipRef.current = null;
+        }),
+      );
   };
   const turnRef = useRef(turn);
   turnRef.current = turn;

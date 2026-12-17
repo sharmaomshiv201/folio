@@ -9,6 +9,7 @@ import { hitTest, partsFromSelection, type PagePart } from "@/lib/selection";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { canRunNatural } from "@/lib/naturalVoice";
+import { flipsAllowed, pdfSnapshot, prepareFlip } from "@/lib/pageFlip";
 import { useNarrator } from "@/lib/useNarrator";
 import HighlightsPanel from "./HighlightsPanel";
 import NarratorBar from "./NarratorBar";
@@ -61,6 +62,10 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
   const [aspect, setAspect] = useState(0.68);
   const [page, setPage] = useState(1);
   const [dir, setDir] = useState<1 | -1>(1);
+  // A page curl in progress: the spread underneath doesn't slide in as well.
+  const [flipping, setFlipping] = useState(false);
+  const flipRef = useRef<{ play: () => Promise<void>; cancel: () => void } | null>(null);
+  const bookElRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [theme, setTheme] = useState<Theme>("paper");
   const [layout, setLayout] = useState<Layout>("auto");
@@ -331,18 +336,45 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
     [numPages, page, spreadId],
   );
 
+  /** A turn by the reader: the page curls over, then the spread underneath shows. */
+  const turnTo = useCallback(
+    async (target: number) => {
+      const t = Math.min(numPages, Math.max(1, Math.round(target)));
+      const host = stageRef.current;
+      const src = bookElRef.current;
+      if (!numPages || spreadId(t) === spreadId(page)) return;
+      if (!flipsAllowed() || !host || !src || zoomRef.current > 1) return goTo(t);
+      flipRef.current?.cancel();
+      const flip = await prepareFlip({ host, source: src, snapshot: pdfSnapshot(src), dir: t > page ? 1 : -1, two });
+      flipRef.current = flip;
+      setFlipping(true);
+      goTo(t);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          flip.play().then(() => {
+            if (flipRef.current !== flip) return;
+            flipRef.current = null;
+            setFlipping(false);
+          }),
+        ),
+      );
+    },
+    [numPages, page, two, goTo, spreadId],
+  );
+  useEffect(() => () => flipRef.current?.cancel(), []);
+
   const next = useCallback(() => {
-    if (!two) return goTo(page + 1);
-    if (page <= 1) return goTo(2);
-    if (leftOf(page) + 2 <= numPages) goTo(leftOf(page) + 2);
-  }, [two, page, numPages, goTo]);
+    if (!two) return turnTo(page + 1);
+    if (page <= 1) return turnTo(2);
+    if (leftOf(page) + 2 <= numPages) turnTo(leftOf(page) + 2);
+  }, [two, page, numPages, turnTo]);
 
   const prev = useCallback(() => {
-    if (!two) return goTo(page - 1);
+    if (!two) return turnTo(page - 1);
     if (page <= 1) return;
     const l = leftOf(page) - 2;
-    goTo(l < 2 ? 1 : l);
-  }, [two, page, goTo]);
+    turnTo(l < 2 ? 1 : l);
+  }, [two, page, turnTo]);
 
   const spreadKey = numPages ? spreadId(page) : 0;
   useLayoutEffect(() => {
@@ -765,7 +797,11 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
             className="doc"
           >
             {numPages > 0 && pageW > 0 && (
-              <div key={`${spreadId(page)}-${two}`} className={`book ${two ? "two" : "one"} turn-${dir > 0 ? "fwd" : "back"}`}>
+              <div
+                key={`${spreadId(page)}-${two}`}
+                ref={bookElRef}
+                className={`book ${two ? "two" : "one"} turn-${flipping ? "none" : dir > 0 ? "fwd" : "back"}`}
+              >
                 {slots.map((pn, i) => {
                   const side = two ? (i === 0 ? "left" : "right") : "single";
                   const shadows =

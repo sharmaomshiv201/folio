@@ -1925,3 +1925,116 @@ button {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* ==========================================================================
+   Page curl (lib/pageFlip.ts): a still copy of the open pages, whose turning
+   page swings over the spine while the next pages wait underneath.
+   ========================================================================== */
+.flip {
+  position: absolute;
+  z-index: 15;
+  perspective: 3200px;
+  pointer-events: none;
+}
+.flip * {
+  animation: none !important;
+  transition: none !important;
+}
+.flip-clip {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+}
+.flip-clip > * {
+  position: absolute !important;
+  top: 0;
+  margin: 0 !important;
+}
+.flip-still-left {
+  left: 0;
+}
+.flip-still-right {
+  right: 0;
+}
+.flip-sheet {
+  position: absolute;
+  top: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.flip-sheet.on-right {
+  left: 50%;
+  transform-origin: left center;
+}
+.flip-sheet.on-left {
+  left: 0;
+  transform-origin: right center;
+}
+.flip-sheet.on-all {
+  left: 0;
+}
+.flip-sheet.on-all.fwd {
+  transform-origin: left center;
+}
+.flip-sheet.on-all.back {
+  transform-origin: right center;
+}
+.flip-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip-face .flip-clip {
+  left: 0;
+}
+/* Light across the lifting page: darker at the spine, a sheen on the curve. */
+.flip-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.flip-sheet.fwd .flip-shade {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.2) 0%, rgba(0, 0, 0, 0.04) 38%, rgba(255, 255, 255, 0.1) 82%, rgba(0, 0, 0, 0.12) 100%);
+}
+.flip-sheet.back .flip-shade {
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.2) 0%, rgba(0, 0, 0, 0.04) 38%, rgba(255, 255, 255, 0.1) 82%, rgba(0, 0, 0, 0.12) 100%);
+}
+/* The underside of the page: plain paper, shaded as it comes down. */
+.flip-face.back {
+  transform: rotateY(180deg);
+  background: var(--paper);
+}
+.flip-face.back::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0%, transparent 30%, transparent 70%, rgba(0, 0, 0, 0.14) 100%);
+}
+/* The shadow the turning page throws on the page coming into view. */
+.flip-cast {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.flip-cast.two.fwd {
+  left: 50%;
+  width: 50%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.08) 30%, transparent 62%);
+}
+.flip-cast.two.back {
+  left: 0;
+  width: 50%;
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.08) 30%, transparent 62%);
+}
+.flip-cast.one {
+  left: 0;
+  width: 100%;
+}
+.flip-cast.one.fwd {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0%, transparent 55%);
+}
+.flip-cast.one.back {
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.22) 0%, transparent 55%);
+}
