@@ -79,9 +79,24 @@ function half(snapshot: HTMLElement, w: number, h: number, side: "left" | "right
   return clip;
 }
 
+export type FlipControl = {
+  /** Turn the page by itself, start to finish. */
+  play: () => Promise<void>;
+  /** Hold the page part-way (0..1), following a finger or the mouse. */
+  seek: (progress: number) => void;
+  /**
+   * Let go: finish the turn (true) or let the page fall back (false). After a
+   * fall-back the copy stays up, so the reader can go back underneath first,
+   * then call `cancel()`.
+   */
+  settle: (complete: boolean) => Promise<void>;
+  /** Take the copy away (e.g. another turn began). */
+  cancel: () => void;
+};
+
 /**
- * Lays the copy over `source` straight away; call `play()` once the next pages
- * are on screen underneath. `cancel()` takes it away (e.g. another turn began).
+ * Lays the copy over `source` straight away; call `play()` (or drag with
+ * `seek`/`settle`) once the next pages are on screen underneath.
  */
 export async function prepareFlip(opts: {
   host: HTMLElement;
@@ -89,7 +104,7 @@ export async function prepareFlip(opts: {
   snapshot: Snapshot;
   dir: 1 | -1;
   two: boolean;
-}): Promise<{ play: () => Promise<void>; cancel: () => void }> {
+}): Promise<FlipControl> {
   const { host, source, dir, two } = opts;
   const hostBox = host.getBoundingClientRect();
   const box = source.getBoundingClientRect();
@@ -173,19 +188,50 @@ export async function prepareFlip(opts: {
 
   let anims: Animation[] = [];
   let gone = false;
+  let at = 0;
   const cancel = () => {
     if (gone) return;
     gone = true;
     anims.forEach((a) => a.cancel());
     root.remove();
   };
-  const play = async () => {
-    if (gone) return;
-    anims = layers.map(({ el, frames }) => el.animate(frames, { duration: DURATION, easing: EASE, fill: "forwards" }));
+  const finished = async () => {
     try {
       await Promise.all(anims.map((a) => a.finished));
     } catch {}
+  };
+  const play = async () => {
+    if (gone) return;
+    anims = layers.map(({ el, frames }) => el.animate(frames, { duration: DURATION, easing: EASE, fill: "forwards" }));
+    await finished();
     cancel();
   };
-  return { play, cancel };
+  // Dragging follows the hand directly, so no easing on the way.
+  const held = () => {
+    if (!anims.length)
+      anims = layers.map(({ el, frames }) => {
+        const a = el.animate(frames, { duration: DURATION, easing: "linear", fill: "both" });
+        a.pause();
+        return a;
+      });
+    return anims;
+  };
+  const seek = (progress: number) => {
+    if (gone) return;
+    at = Math.min(1, Math.max(0, progress));
+    held().forEach((a) => (a.currentTime = at * DURATION));
+  };
+  const settle = async (complete: boolean) => {
+    if (gone) return;
+    const left = complete ? 1 - at : at;
+    // Quick to finish what's left, but never a snap.
+    const ms = Math.max(160, 520 * left);
+    held().forEach((a) => {
+      a.playbackRate = ((complete ? 1 : -1) * (left * DURATION)) / ms || (complete ? 1 : -1);
+      a.play();
+    });
+    await finished();
+    if (complete) cancel();
+  };
+  return { play, seek, settle, cancel };
 }

@@ -9,7 +9,8 @@ import { hitTest, partsFromSelection, type PagePart } from "@/lib/selection";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { canRunNatural } from "@/lib/naturalVoice";
-import { flipsAllowed, pdfSnapshot, prepareFlip } from "@/lib/pageFlip";
+import { flipsAllowed, pdfSnapshot, prepareFlip, type FlipControl } from "@/lib/pageFlip";
+import { useDragTurn } from "@/lib/useDragTurn";
 import { useNarrator } from "@/lib/useNarrator";
 import HighlightsPanel from "./HighlightsPanel";
 import NarratorBar from "./NarratorBar";
@@ -64,7 +65,7 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
   const [dir, setDir] = useState<1 | -1>(1);
   // A page curl in progress: the spread underneath doesn't slide in as well.
   const [flipping, setFlipping] = useState(false);
-  const flipRef = useRef<{ play: () => Promise<void>; cancel: () => void } | null>(null);
+  const flipRef = useRef<FlipControl | null>(null);
   const bookElRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [theme, setTheme] = useState<Theme>("paper");
@@ -336,19 +337,30 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
     [numPages, page, spreadId],
   );
 
-  /** A turn by the reader: the page curls over, then the spread underneath shows. */
-  const turnTo = useCallback(
-    async (target: number) => {
-      const t = Math.min(numPages, Math.max(1, Math.round(target)));
+  /** Lays the curl over the open pages and moves to `t` underneath it. */
+  const beginTurn = useCallback(
+    async (t: number): Promise<FlipControl | null> => {
       const host = stageRef.current;
       const src = bookElRef.current;
-      if (!numPages || spreadId(t) === spreadId(page)) return;
-      if (!flipsAllowed() || !host || !src || zoomRef.current > 1) return goTo(t);
+      if (!host || !src) return null;
       flipRef.current?.cancel();
       const flip = await prepareFlip({ host, source: src, snapshot: pdfSnapshot(src), dir: t > page ? 1 : -1, two });
       flipRef.current = flip;
       setFlipping(true);
       goTo(t);
+      return flip;
+    },
+    [page, two, goTo],
+  );
+
+  /** A turn by the reader: the page curls over, then the spread underneath shows. */
+  const turnTo = useCallback(
+    async (target: number) => {
+      const t = Math.min(numPages, Math.max(1, Math.round(target)));
+      if (!numPages || spreadId(t) === spreadId(page)) return;
+      if (!flipsAllowed() || !stageRef.current || !bookElRef.current || zoomRef.current > 1) return goTo(t);
+      const flip = await beginTurn(t);
+      if (!flip) return goTo(t);
       requestAnimationFrame(() =>
         requestAnimationFrame(() =>
           flip.play().then(() => {
@@ -359,9 +371,57 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
         ),
       );
     },
-    [numPages, page, two, goTo, spreadId],
+    [numPages, page, goTo, spreadId, beginTurn],
   );
   useEffect(() => () => flipRef.current?.cancel(), []);
+
+  /** The page a turn would open, or null at either end of the book. */
+  const targetFor = (dir: 1 | -1): number | null => {
+    if (!numPages) return null;
+    if (!two) {
+      const t = page + dir;
+      return t >= 1 && t <= numPages ? t : null;
+    }
+    if (dir > 0) {
+      const t = page <= 1 ? 2 : leftOf(page) + 2;
+      return t <= numPages ? t : null;
+    }
+    if (page <= 1) return null;
+    const l = leftOf(page) - 2;
+    return l < 2 ? 1 : l;
+  };
+  // Dragging a page by its edge: it curls under the hand.
+  const dragFrom = useRef(1);
+  const grab = useDragTurn({
+    canTurn: (d) => zoomRef.current <= 1 && flipsAllowed() && targetFor(d) !== null,
+    begin: async (d) => {
+      const t = targetFor(d);
+      if (t === null) return null;
+      dragFrom.current = page;
+      return beginTurn(t);
+    },
+    revert: async (d) => {
+      setDir(d > 0 ? -1 : 1);
+      setPage(dragFrom.current);
+      // Keep the curl up until the old pages are drawn again underneath.
+      const start = performance.now();
+      await new Promise<void>((res) => {
+        const check = () => {
+          const canvases = bookElRef.current?.querySelectorAll<HTMLCanvasElement>(".react-pdf__Page__canvas") ?? [];
+          const drawn = canvases.length > 0 && [...canvases].every((c) => c.width > 0);
+          if ((drawn && performance.now() - start > 80) || performance.now() - start > 900) res();
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+    },
+    done: () => {
+      flipRef.current = null;
+      setFlipping(false);
+    },
+    tap: (d) => (d > 0 ? next() : prev()),
+    span: () => (bookElRef.current?.getBoundingClientRect().width ?? 600) * (two ? 1 : 0.9),
+  });
 
   const next = useCallback(() => {
     if (!two) return turnTo(page + 1);
@@ -685,6 +745,7 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
       </div>
     );
 
+  const grabW = Math.max(28, Math.round(pageW * 0.075));
   const leftSlot = slots[0];
   const rightSlot = slots.length > 1 ? slots[1] : slots[0];
   const readEdges = progress * 7;
@@ -802,6 +863,12 @@ export default function Reader({ bookId, loaded }: { bookId: string; loaded?: Lo
                 ref={bookElRef}
                 className={`book ${two ? "two" : "one"} turn-${flipping ? "none" : dir > 0 ? "fwd" : "back"}`}
               >
+                {zoom <= 1 && (
+                  <>
+                    <div className="turn-grab left" style={{ width: grabW }} {...grab(-1)} />
+                    <div className="turn-grab right" style={{ width: grabW }} {...grab(1)} />
+                  </>
+                )}
                 {slots.map((pn, i) => {
                   const side = two ? (i === 0 ? "left" : "right") : "single";
                   const shadows =

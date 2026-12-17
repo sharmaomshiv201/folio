@@ -2038,3 +2038,35 @@ button {
 .flip-cast.one.back {
   background: linear-gradient(270deg, rgba(0, 0, 0, 0.22) 0%, transparent 55%);
 }
+
+/* Grab a page by its outer edge and drag it over (lib/useDragTurn.ts). */
+.turn-grab {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  cursor: grab;
+  touch-action: pan-y;
+  transition: background 0.25s;
+}
+.turn-grab:active {
+  cursor: grabbing;
+}
+.turn-grab.left {
+  left: 0;
+}
+.turn-grab.right {
+  right: 0;
+}
+/* A hint of the page lifting where the hand is. */
+@media (hover: hover) {
+  .turn-grab.right:hover {
+    background: linear-gradient(270deg, rgba(0, 0, 0, 0.05), transparent);
+  }
+  .turn-grab.left:hover {
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.05), transparent);
+  }
+}
+.book {
+  position: relative;
+}

@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COLORS, storage, type Book, type Highlight, type HighlightColor } from "@/lib/api";
 import { locateSentences, sectionSentences, sentenceRange } from "@/lib/epubNarration";
 import { canRunNatural } from "@/lib/naturalVoice";
-import { epubSnapshot, flipsAllowed, prepareFlip } from "@/lib/pageFlip";
+import { epubSnapshot, flipsAllowed, prepareFlip, type FlipControl } from "@/lib/pageFlip";
+import { useDragTurn } from "@/lib/useDragTurn";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 import { useNarrator } from "@/lib/useNarrator";
@@ -321,7 +322,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     void el.offsetWidth; // restart the animation
     el.classList.add(dir > 0 ? "turn-fwd" : "turn-back");
   }
-  const flipRef = useRef<{ play: () => Promise<void>; cancel: () => void } | null>(null);
+  const flipRef = useRef<FlipControl | null>(null);
   const flipBusy = useRef(false);
   useEffect(() => () => flipRef.current?.cancel(), []);
   /** A turn by the reader: the page curls over the spine onto the next pages. */
@@ -340,7 +341,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     }
     flipRef.current?.cancel();
     flipBusy.current = true;
-    let flip: { play: () => Promise<void>; cancel: () => void } | null = null;
+    let flip: FlipControl | null = null;
     try {
       flip = await prepareFlip({ host, source: src, snapshot: epubSnapshot(src), dir, two });
       flipRef.current = flip;
@@ -357,6 +358,40 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         }),
       );
   };
+  // Dragging a page by its edge: it curls under the hand.
+  const canTurn = (dir: 1 | -1) => {
+    const p = placeRef.current;
+    return !!rendRef.current && !flipBusy.current && flipsAllowed() && !(dir > 0 ? p?.atEnd : p?.atStart);
+  };
+  const grab = useDragTurn({
+    canTurn,
+    begin: async (dir) => {
+      const r = rendRef.current;
+      const host = stageRef.current;
+      const src = bookElRef.current;
+      if (!r || !host || !src) return null;
+      clearTransient();
+      flipRef.current?.cancel();
+      flipBusy.current = true;
+      const flip = await prepareFlip({ host, source: src, snapshot: epubSnapshot(src), dir, two });
+      flipRef.current = flip;
+      try {
+        await (dir > 0 ? r.next() : r.prev());
+      } catch {}
+      return flip;
+    },
+    revert: async (dir) => {
+      try {
+        await (dir > 0 ? rendRef.current?.prev() : rendRef.current?.next());
+      } catch {}
+    },
+    done: () => {
+      flipRef.current = null;
+      flipBusy.current = false;
+    },
+    tap: (dir) => turnRef.current(dir),
+    span: () => (bookElRef.current?.getBoundingClientRect().width ?? 600) * (two ? 1 : 0.9),
+  });
   const turnRef = useRef(turn);
   turnRef.current = turn;
   const next = () => turn(1);
@@ -761,6 +796,12 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
               </>
             ) : (
               <div className="leaf single" style={{ width: leafW, height: leafH, boxShadow: [...leftEdges, ...rightEdges, "var(--leaf-shadow)"].join(", ") }} />
+            )}
+            {ready && (
+              <>
+                <div className="turn-grab left" style={{ width: Math.max(24, padX - 8) }} {...grab(-1)} />
+                <div className="turn-grab right" style={{ width: Math.max(24, padX - 8) }} {...grab(1)} />
+              </>
             )}
             <div ref={viewRef} className="epub-frame" style={{ top: Math.round(padY * 0.55) + 8, bottom: Math.round(padY * 0.55) + 8 }} />
             {!ready && <div className="book-skeleton epub-skeleton" />}
