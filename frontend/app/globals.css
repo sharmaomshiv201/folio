@@ -1877,33 +1877,41 @@ button {
   align-items: center;
   justify-content: center;
 }
-.epub-leaf {
-  border-radius: 3px;
-  box-shadow:
-    -2px 1px 0 -1px var(--edge-0),
-    2px 1px 0 -1px var(--edge-1),
-    var(--leaf-shadow);
-  transition: background 0.4s;
+/* Two sheets (or one on small screens) with the book's text laid across them. */
+.epub-book {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  perspective: 2400px;
+  animation-duration: 0.55s;
+  animation-timing-function: var(--ease);
+  animation-fill-mode: backwards;
 }
-/* Two pages side by side: the paper curves into the spine. */
-.epub-leaf.two::after {
-  content: "";
+.epub-book.turn-fwd {
+  animation-name: turn-fwd;
+}
+.epub-book.turn-back {
+  animation-name: turn-back;
+}
+/* One page at a time: it swings in from the spine, text and paper together. */
+.epub-book.one.turn-fwd > .leaf,
+.epub-book.one.turn-fwd > .epub-frame {
+  animation: swing-in-r 0.6s var(--ease) backwards;
+  transform-origin: left center;
+}
+.epub-book.one.turn-back > .leaf,
+.epub-book.one.turn-back > .epub-frame {
+  animation: swing-in-l 0.6s var(--ease) backwards;
+  transform-origin: right center;
+}
+.epub-frame {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 12%;
-  transform: translateX(-50%);
-  pointer-events: none;
-  z-index: 4;
-  background: linear-gradient(90deg, transparent 0%, var(--gutter) 48%, var(--gutter) 52%, transparent 100%);
-  opacity: 0.75;
-}
-.epub-view {
+  left: 0;
+  right: 0;
   z-index: 2;
   transition: opacity 0.3s;
 }
-.epub-leaf.loading .epub-view {
+.epub-book.loading .epub-frame {
   opacity: 0;
 }
 .epub-skeleton {

@@ -39,6 +39,15 @@ type Loaded = { book: Book; file: string; highlights: Highlight[] };
 type Place = { cfi: string; section: number; atStart: boolean; atEnd: boolean; percent: number };
 
 const cfiCompare = new EpubCFI();
+
+/** Stacked hairlines on a leaf's outer edge: the thickness of pages read / left (as for PDFs). */
+function edgeShadow(count: number, side: -1 | 1) {
+  const n = Math.max(0, Math.min(7, Math.round(count)));
+  return Array.from({ length: n }, (_, i) => {
+    const k = i + 1;
+    return `${side * k * 1.6}px ${k * 0.5}px 0 -${0.3 + k * 0.1}px var(--edge-${k % 2})`;
+  });
+}
 // epub.js returns one Contents per chapter on screen (its types say one).
 const contentsOf = (r: Rendition | null) => (r ? (r.getContents() as unknown as Contents[]) : []);
 
@@ -87,8 +96,13 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const shown = useRef(new Map<number, { anchor: string; color: HighlightColor; theme: Theme }>());
   const hlClickAt = useRef(0);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  const bookElRef = useRef<HTMLDivElement>(null);
+  const turnDir = useRef(0);
+  const marginRef = useRef(48);
   const activeRef = useRef<Active | null>(null);
   activeRef.current = active;
+  const placeRef = useRef<Place | null>(null);
+  placeRef.current = place;
 
   useEffect(() => {
     setTheme(storage.get("folio:theme", "paper") as Theme);
@@ -114,7 +128,9 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   const leafH = Math.max(320, Math.floor(stage.h - padY * 2 - 26));
   const availW = Math.max(280, stage.w - (stage.w < 600 ? 28 : two ? 140 : 96));
   const leafW = Math.floor(two ? Math.min(availW, leafH * 1.45, 1240) : Math.min(availW, 700));
-  const padX = stage.w < 600 ? 22 : two ? 44 : 56;
+  // The margin around the text on each page, the spine side included.
+  const padX = stage.w < 600 ? 24 : two ? Math.round(Math.min(64, leafW * 0.045)) : 52;
+  marginRef.current = padX;
 
   /* ---------- open the book ---------- */
   const flashRef = useRef<(m: string) => void>(() => {});
@@ -154,7 +170,9 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
           spread: "auto",
           minSpreadWidth: 760,
           allowScriptedContent: false,
-        });
+          // epub.js gives each page half the gap on both sides: one margin per edge.
+          gap: marginRef.current * 2,
+        } as Parameters<EpubBook["renderTo"]>[1]);
         rendRef.current = rendition;
         for (const t of THEMES) {
           const c = INK[t];
@@ -169,6 +187,10 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
         }
 
         rendition.on("relocated", (loc: Location) => {
+          if (turnDir.current) {
+            playTurn(turnDir.current);
+            turnDir.current = 0;
+          }
           const pct = ebook!.locations.length() ? ebook!.locations.percentageFromCfi(loc.start.cfi) : null;
           setPlace({
             cfi: loc.start.cfi,
@@ -211,7 +233,7 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
           const sel = (e.view as Window | null)?.getSelection();
           if (sel && !sel.isCollapsed) return;
           const dx = t.clientX - s.x;
-          if (Math.abs(dx) > 60 && Math.abs(t.clientY - s.y) < 60) (dx < 0 ? rendition!.next() : rendition!.prev());
+          if (Math.abs(dx) > 60 && Math.abs(t.clientY - s.y) < 60) turnRef.current(dx < 0 ? 1 : -1);
         });
 
         try {
@@ -261,10 +283,11 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     const el = viewRef.current;
     if (!ready || !r || !el) return;
     r.spread(two ? "auto" : "none", 760);
+    (r as unknown as { manager?: { settings: { gap: number } } }).manager!.settings.gap = padX * 2;
     // After layout settles, so epub.js measures the final page size.
     const t = window.setTimeout(() => r.resize(el.clientWidth, el.clientHeight), 60);
     return () => window.clearTimeout(t);
-  }, [ready, two, leafW, leafH]);
+  }, [ready, two, leafW, leafH, padX]);
   useEffect(() => {
     if (ready) rendRef.current?.themes.select(theme);
   }, [ready, theme]);
@@ -289,14 +312,26 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     setActive(null);
     contentsOf(rendRef.current).forEach((c) => (c.window as Window).getSelection()?.removeAllRanges());
   };
-  const next = () => {
+  /** The same turn as a PDF spread: the new pages slide in, a single page swings from the spine. */
+  function playTurn(dir: number) {
+    const el = bookElRef.current;
+    if (!el) return;
+    el.classList.remove("turn-fwd", "turn-back");
+    void el.offsetWidth; // restart the animation
+    el.classList.add(dir > 0 ? "turn-fwd" : "turn-back");
+  }
+  const turn = (dir: 1 | -1) => {
+    const p = placeRef.current;
+    if (!rendRef.current || (dir > 0 && p?.atEnd) || (dir < 0 && p?.atStart)) return;
     clearTransient();
-    rendRef.current?.next();
+    turnDir.current = dir;
+    if (dir > 0) rendRef.current.next();
+    else rendRef.current.prev();
   };
-  const prev = () => {
-    clearTransient();
-    rendRef.current?.prev();
-  };
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const next = () => turn(1);
+  const prev = () => turn(-1);
   const goToSection = useCallback((n: number) => {
     const b = bookRef.current;
     const item = b?.spine.get(n - 1);
@@ -315,8 +350,8 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
     if (!frame || !box) return;
     const x = frame.left + e.clientX;
     const zone = Math.max(56, box.width * 0.14);
-    if (x < box.left + zone) rendRef.current?.prev();
-    else if (x > box.right - zone) rendRef.current?.next();
+    if (x < box.left + zone) turnRef.current(-1);
+    else if (x > box.right - zone) turnRef.current(1);
   }
 
   /* ---------- chrome ---------- */
@@ -612,6 +647,9 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
   }, []);
 
   const activeHl = active ? highlights.find((h) => h.id === active.id) : undefined;
+  const readFraction = place?.percent ?? book.progress ?? 0;
+  const leftEdges = edgeShadow(readFraction * 7, -1);
+  const rightEdges = edgeShadow((1 - readFraction) * 7, 1);
   const percent = place ? Math.round(place.percent * 100) : 0;
   const chapter = place ? sectionLabel(place.section) : "";
 
@@ -686,11 +724,16 @@ export default function EpubReader({ bookId, loaded }: { bookId: string; loaded:
 
       <div className="stage" ref={stageRef}>
         <div className="epub-stage" style={{ padding: `${padY}px 20px` }}>
-          <div
-            className={`leaf epub-leaf ${two ? "two" : "single"}${ready ? "" : " loading"}`}
-            style={{ width: leafW, height: leafH }}
-          >
-            <div ref={viewRef} className="epub-view" style={{ position: "absolute", inset: `${Math.round(padY * 0.6) + 10}px ${padX}px` }} />
+          <div ref={bookElRef} className={`epub-book ${two ? "two" : "one"}${ready ? "" : " loading"}`} style={{ width: leafW, height: leafH }}>
+            {two ? (
+              <>
+                <div className="leaf left" style={{ width: leafW / 2, height: leafH, boxShadow: [...leftEdges, "var(--leaf-shadow)"].join(", ") }} />
+                <div className="leaf right" style={{ width: leafW / 2, height: leafH, boxShadow: [...rightEdges, "var(--leaf-shadow)"].join(", ") }} />
+              </>
+            ) : (
+              <div className="leaf single" style={{ width: leafW, height: leafH, boxShadow: [...leftEdges, ...rightEdges, "var(--leaf-shadow)"].join(", ") }} />
+            )}
+            <div ref={viewRef} className="epub-frame" style={{ top: Math.round(padY * 0.55) + 8, bottom: Math.round(padY * 0.55) + 8 }} />
             {!ready && <div className="book-skeleton epub-skeleton" />}
           </div>
         </div>
