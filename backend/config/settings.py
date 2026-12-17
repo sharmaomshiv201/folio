@@ -182,3 +182,7 @@ LOGGING = {
 }
 
 CSRF_FAILURE_VIEW = "library.csrf.csrf_failure"
+
+# Free classics: fetch Gutenberg's catalogue in the background when it's missing
+# or over a week old (off in tests, which load it themselves).
+FOLIO_CLASSICS_AUTOLOAD = os.environ.get("FOLIO_CLASSICS_AUTOLOAD", "1") == "1"

@@ -487,6 +487,7 @@ def catalogue_csv(extra_rows=1200):
     return gzip.compress(buf.getvalue().encode())
 
 
+@override_settings(FOLIO_CLASSICS_AUTOLOAD=False)
 class ClassicsTests(Base):
     def setUp(self):
         super().setUp()
@@ -575,6 +576,18 @@ class ClassicsTests(Base):
         self.load()
         c = self.signup()
         self.assertEqual(c.post("/api/classics/7777777/add").status_code, 400)
+
+    def test_first_search_fetches_the_catalogue_in_the_background(self):
+        from unittest import mock
+
+        from library import classics
+
+        with override_settings(FOLIO_CLASSICS_AUTOLOAD=True), mock.patch("library.classics.requests.get", side_effect=self.fake):
+            with mock.patch("library.classics.threading.Thread") as T:
+                T.side_effect = lambda target, **kw: mock.Mock(start=target)
+                r = APIClient().get("/api/classics")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(classics.catalogue_ready())
 
     def test_guest_gets_the_file(self):
         from unittest import mock

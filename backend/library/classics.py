@@ -11,6 +11,7 @@ import gzip
 import io
 import logging
 import re
+import threading
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -134,10 +135,36 @@ def catalogue_ready() -> bool:
     return ClassicBook.objects.exists()
 
 
+_loading = threading.Lock()
+
+
+def refresh_in_background():
+    """Fetch the catalogue if it's missing or old, without holding up the request."""
+    if _loading.locked():
+        return
+    newest = ClassicBook.objects.order_by("-loaded_at").values_list("loaded_at", flat=True).first()
+    if newest and timezone.now() - newest < REFRESH:
+        return
+
+    def run():
+        if not _loading.acquire(blocking=False):
+            return
+        try:
+            load_catalogue()
+        except Exception:  # noqa: BLE001
+            log.exception("Gutenberg catalogue refresh failed")
+        finally:
+            _loading.release()
+
+    threading.Thread(target=run, daemon=True, name="classics-catalogue").start()
+
+
 def search(query: str, page: int = 1) -> dict:
     """Books whose title or author holds every word of `query`; the best-known first."""
     query = " ".join(query.split())[:120]
     page = max(1, min(page, 200))
+    if settings.FOLIO_CLASSICS_AUTOLOAD:
+        refresh_in_background()
     if not query:
         if catalogue_ready():
             rows = ClassicBook.objects.filter(rank__isnull=False).order_by("rank")
