@@ -112,12 +112,12 @@ export function useNarrator(opts: Options) {
     return p;
   }, []);
 
-  /** Ready the next two sentences, one at a time, so the voice never waits. */
+  /** Ready the next few sentences, one at a time, so the voice never waits. */
   const prefetch = useCallback(
     async (page: number, idx: number, token: number) => {
       let p = page;
       let i = idx;
-      for (let n = 0; n < 2; n++) {
+      for (let n = 0; n < (o.current.serverVoices ? 2 : 3); n++) {
         i++;
         let list = await sentences(p).catch(() => [] as string[]);
         while (i >= list.length) {

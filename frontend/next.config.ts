@@ -10,6 +10,20 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyClientMaxBodySize: "500mb",
   },
+  // The reader page is "cross-origin isolated" so the in-browser voices can use
+  // every CPU core instead of one, which keeps them ahead of the speech.
+  // Links into and out of the reader are full page loads so this applies.
+  async headers() {
+    const isolated = [
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+    ];
+    return [
+      { source: "/read/:path*", headers: isolated },
+      { source: "/voice/:path*", headers: isolated },
+      { source: "/pdf.worker.min.mjs", headers: isolated },
+    ];
+  },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },

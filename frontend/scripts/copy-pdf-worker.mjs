@@ -16,4 +16,6 @@ console.log("pdf.js worker copied to public/");
 const kokoro = join(dirname(require.resolve("kokoro-js")), "kokoro.web.js");
 mkdirSync("public/voice", { recursive: true });
 copyFileSync(kokoro, "public/voice/kokoro.web.js");
+const ortDir = join(dirname(require.resolve("onnxruntime-web")), "..", "dist");
+copyFileSync(join(ortDir, "ort-wasm-simd-threaded.jsep.wasm"), "public/voice/ort-wasm-simd-threaded.jsep.wasm");
 console.log("voice library copied to public/voice/");

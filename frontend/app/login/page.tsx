@@ -15,6 +15,8 @@ const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith(
 
 function AuthForm() {
   const router = useRouter();
+  // The reader needs a full page load (see next.config.ts); other pages don't.
+  const go = (to: string) => (to.startsWith("/read/") ? window.location.assign(to) : router.replace(to));
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const { session } = useSession();
@@ -26,7 +28,7 @@ function AuthForm() {
   const [error, setError] = useState<{ form?: string; email?: string; password?: string }>({});
 
   useEffect(() => {
-    if (session?.user) router.replace(next);
+    if (session?.user) go(next);
   }, [session, next, router]);
 
   useEffect(() => {
@@ -38,7 +40,7 @@ function AuthForm() {
     setError({});
     try {
       setSession(await auth.google(credential));
-      router.replace(next);
+      go(next);
     } catch (err) {
       setError({ form: (err as Error).message });
       setBusy(false);
@@ -52,7 +54,7 @@ function AuthForm() {
     try {
       const s = mode === "signup" ? await auth.signup(email, password, name) : await auth.login(email, password);
       setSession(s);
-      router.replace(next);
+      go(next);
     } catch (err) {
       const f = err instanceof ApiError ? err.fields : undefined;
       if (f?.email || f?.password) setError({ email: f.email?.[0], password: f.password?.join(" ") });

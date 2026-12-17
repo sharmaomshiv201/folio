@@ -2,7 +2,11 @@
 // Runs off the main thread so pages keep turning smoothly while it speaks.
 // The model (about 90 MB) downloads once, only when the reader asks for it,
 // and the browser keeps it for next time.
-import { KokoroTTS } from "./kokoro.web.js";
+import { KokoroTTS, env } from "./kokoro.web.js";
+
+// The speech engine's runtime is served from this site, next to this file.
+// On the reader page (cross-origin isolated) it uses several CPU cores.
+env.wasmPaths = new URL("./", import.meta.url).href;
 
 const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const CHUNK = 320; // characters per pass; the model reads about 500 tokens at most

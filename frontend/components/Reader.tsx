@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -640,11 +639,11 @@ export default function Reader({ bookId }: { bookId: string }) {
           <p className="serif">This book couldn&rsquo;t be opened.</p>
           <p className="muted">{error.message}</p>
           {error.signIn ? (
-            <Link href={`/login?next=${encodeURIComponent(`/read/${bookId}`)}`} className="pill solid">
+            <a href={`/login?next=${encodeURIComponent(`/read/${bookId}`)}`} className="pill solid">
               Sign in
-            </Link>
+            </a>
           ) : (
-            <Link href="/" className="pill">Back to the library</Link>
+            <a href="/" className="pill">Back to the library</a>
           )}
         </div>
       </div>
@@ -668,9 +667,9 @@ export default function Reader({ bookId }: { bookId: string }) {
         onMouseEnter={() => (overChrome.current = true)}
         onMouseLeave={() => (overChrome.current = false)}
       >
-        <Link href="/" className="icon-btn" aria-label="Back to library" title="Library">
+        <a href="/" className="icon-btn" aria-label="Back to library" title="Library">
           <I.ArrowLeft />
-        </Link>
+        </a>
         <div className="topbar-title">
           <span className="serif">{book?.title ?? ""}</span>
           {book?.author ? <span className="muted"> &middot; {book.author}</span> : null}

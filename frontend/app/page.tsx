@@ -331,9 +331,9 @@ export default function Library() {
 
       {current && (
         <section className="hero">
-          <Link href={`/read/${current.id}`} className="hero-cover">
+          <a href={`/read/${current.id}`} className="hero-cover">
             <Cover book={current} large />
-          </Link>
+          </a>
           <div className="hero-body">
             <div className="eyebrow">Continue reading</div>
             <h1 className="serif hero-title">{current.title}</h1>
@@ -344,9 +344,9 @@ export default function Library() {
                 Page {current.last_page} of {current.page_count} &nbsp;&middot;&nbsp; {pct(current)}%
               </span>
             </div>
-            <Link href={`/read/${current.id}`} className="pill solid">
+            <a href={`/read/${current.id}`} className="pill solid">
               Resume <I.ChevronRight width={16} height={16} />
-            </Link>
+            </a>
           </div>
         </section>
       )}
@@ -379,13 +379,13 @@ export default function Library() {
             ))}
             {shelf.map((b) => (
               <li key={b.id} className="book-card">
-                <Link href={`/read/${b.id}`} className="cover-box" title={b.title}>
+                <a href={`/read/${b.id}`} className="cover-box" title={b.title}>
                   <Cover book={b} />
-                </Link>
+                </a>
                 <button className="card-del" onClick={() => remove(b)} aria-label={`Remove ${b.title}`} title="Remove">
                   <I.Close width={14} height={14} />
                 </button>
-                <Link href={`/read/${b.id}`} className="book-title serif">{b.title}</Link>
+                <a href={`/read/${b.id}`} className="book-title serif">{b.title}</a>
                 <div className="book-meta muted">
                   {b.last_opened_at ? `${pct(b)}%` : "New"}
                   {b.highlight_count > 0 && <> &middot; {b.highlight_count} highlight{b.highlight_count > 1 ? "s" : ""}</>}
