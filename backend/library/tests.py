@@ -298,6 +298,18 @@ class DirectUploadTests(Base):
         self.assertEqual(r.status_code, 400)
 
 
+class StorageCorsCommandTests(DirectUploadTests):
+    @override_settings(CSRF_TRUSTED_ORIGINS=["https://folio-om.vercel.app", "http://localhost:3000"])
+    def test_sets_rule_for_https_origins(self):
+        import boto3
+        from django.core.management import call_command
+
+        call_command("set_storage_cors", stdout=io.StringIO())
+        rules = boto3.client("s3", region_name="us-east-1").get_bucket_cors(Bucket="folio-test")["CORSRules"]
+        self.assertEqual(rules[0]["AllowedOrigins"], ["https://folio-om.vercel.app"])
+        self.assertEqual(sorted(rules[0]["AllowedMethods"]), ["GET", "HEAD", "PUT"])
+
+
 class DeleteAccountTests(Base):
     def test_delete_account_removes_everything(self):
         c = self.signup("bye@example.com")

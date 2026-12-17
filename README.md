@@ -79,17 +79,13 @@ Folio reads books aloud with [Kokoro](https://github.com/thewh1teagle/kokoro-onn
 
 ## Deploying (free tiers)
 
-Frontend on **Vercel**, Django on **Render**, database on **Neon** (Postgres), PDFs on **Cloudflare R2**. The browser talks only to your domain; Vercel forwards `/api` to Render. Read-aloud is off online (`FOLIO_TTS_ENABLED=0`) because the voice model needs more memory than a free server has.
+Frontend on **Vercel**, Django on **Render**, database on **Neon** (Postgres), PDFs on **Backblaze B2** (or Cloudflare R2). The browser talks only to your domain; Vercel forwards `/api` to Render. Read-aloud is off online (`FOLIO_TTS_ENABLED=0`) because the voice model needs more memory than a free server has.
 
 1. **Push this repository to GitHub.**
 2. **Neon** (neon.tech): create a project, copy the connection string (`postgresql://…?sslmode=require`).
-3. **Cloudflare R2** (dash.cloudflare.com → R2): create a bucket, e.g. `folio-books`. Under *Manage R2 API tokens* create a token with *Object Read & Write* on that bucket; note the Access Key ID, Secret, and the S3 endpoint `https://<account-id>.r2.cloudflarestorage.com`. In the bucket's *Settings → CORS policy*, paste:
-   ```json
-   [{"AllowedOrigins": ["https://yourdomain.com", "https://www.yourdomain.com"],
-     "AllowedMethods": ["GET", "PUT", "HEAD"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3600}]
-   ```
+3. **Storage** (Backblaze B2, no card needed; Cloudflare R2 works the same way): create a **private** bucket, e.g. `folio-books-om`, and note its S3 endpoint (e.g. `s3.us-west-004.backblazeb2.com`; the region is the middle part, `us-west-004`). Under *Application Keys*, add a key limited to that bucket with *Read and Write* access, and copy the keyID and applicationKey (shown once). Don't add CORS rules in Backblaze's website: Folio sets the rule itself on every deploy (`manage.py set_storage_cors`, using `FOLIO_TRUSTED_ORIGINS`).
 4. **A shared secret** for the IP check: run `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` and keep the output.
-5. **Render** (render.com): *New → Blueprint*, pick the repository (it reads `render.yaml`). Fill in: `DATABASE_URL` (Neon), the four `FOLIO_S3_*` values (R2), `FOLIO_PROXY_SECRET` (step 4), `FOLIO_GOOGLE_CLIENT_ID`, and `FOLIO_TRUSTED_ORIGINS=https://yourdomain.com,https://www.yourdomain.com`. Note the service URL, e.g. `https://folio-api.onrender.com`.
+5. **Render** (render.com): *New → Blueprint*, pick the repository (it reads `render.yaml`). Fill in: `DATABASE_URL` (Neon), the five `FOLIO_S3_*` values (bucket, `https://` endpoint, region, keyID, applicationKey), `FOLIO_PROXY_SECRET` (step 4), `FOLIO_GOOGLE_CLIENT_ID`, and `FOLIO_TRUSTED_ORIGINS=https://yourdomain.com,https://www.yourdomain.com`. Note the service URL, e.g. `https://folio-api.onrender.com`.
 6. **Vercel** (vercel.com): *Add New → Project*, import the repository, set **Root Directory** to `frontend`. Environment variables: `FOLIO_API_ORIGIN=https://folio-api.onrender.com`, `FOLIO_PROXY_SECRET` (same as step 4), `NEXT_PUBLIC_CONTACT_EMAIL` (shown on the privacy page). Deploy.
 7. **Domain**: in Vercel → Project → *Domains*, add `yourdomain.com` and `www.yourdomain.com`, then set the DNS records Vercel shows at your registrar (GoDaddy → *DNS*).
 8. **Google sign-in**: in Google Cloud → *Google Auth Platform → Clients*, add `https://yourdomain.com` and `https://www.yourdomain.com` to Authorised JavaScript origins. Under *Branding* add the home page and `https://yourdomain.com/privacy`, `/terms`. Under *Audience* click **Publish app**.
