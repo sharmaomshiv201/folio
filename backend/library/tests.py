@@ -310,6 +310,35 @@ class StorageCorsCommandTests(DirectUploadTests):
         self.assertEqual(sorted(rules[0]["AllowedMethods"]), ["GET", "HEAD", "PUT"])
 
 
+@override_settings(FOLIO_PROXY_SECRET="s3cret", CSRF_TRUSTED_ORIGINS=[], ALLOWED_HOSTS=["folio-api.onrender.com"])
+class ProxyOriginTests(Base):
+    """As on the live site: browser on vercel.app, Django on onrender.com."""
+
+    SITE = "https://folio-om.vercel.app"
+
+    def post_signup(self, **headers):
+        c = APIClient(enforce_csrf_checks=True)
+        c.get("/api/auth/session", secure=True, HTTP_HOST="folio-api.onrender.com")
+        return c.post("/api/auth/signup", {"email": "p@example.com", "password": "quiet-pages-42"}, format="json",
+                      secure=True, HTTP_HOST="folio-api.onrender.com", HTTP_ORIGIN=self.SITE,
+                      HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value, **headers)
+
+    def test_untrusted_origin_gets_clear_json_error(self):
+        r = self.post_signup()
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["code"], "csrf")
+
+    def test_site_vouched_for_by_proxy_is_accepted(self):
+        r = self.post_signup(HTTP_X_FOLIO_PROXY_SECRET="s3cret", HTTP_X_FOLIO_SITE=self.SITE)
+        self.assertEqual(r.status_code, 201, r.content)
+
+    def test_other_site_or_bad_secret_rejected(self):
+        self.assertEqual(self.post_signup(HTTP_X_FOLIO_PROXY_SECRET="s3cret",
+                                          HTTP_X_FOLIO_SITE="https://evil.vercel.app").status_code, 403)
+        self.assertEqual(self.post_signup(HTTP_X_FOLIO_PROXY_SECRET="nope",
+                                          HTTP_X_FOLIO_SITE=self.SITE).status_code, 403)
+
+
 class DeleteAccountTests(Base):
     def test_delete_account_removes_everything(self):
         c = self.signup("bye@example.com")

@@ -35,7 +35,7 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
+    "library.csrf.FolioCsrfMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
@@ -159,7 +159,7 @@ FOLIO_PROXY_SECRET = os.environ.get("FOLIO_PROXY_SECRET", "")
 FOLIO_PROXY_HOPS = int(os.environ.get("FOLIO_PROXY_HOPS", "0"))
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["library.csrf.FolioSessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_THROTTLE_RATES": {"auth": "10/min", "guest": "30/hour"},
@@ -180,3 +180,5 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": os.environ.get("FOLIO_LOG_LEVEL", "INFO")},
     "loggers": {"django.server": {"level": "INFO"}},
 }
+
+CSRF_FAILURE_VIEW = "library.csrf.csrf_failure"
