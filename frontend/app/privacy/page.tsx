@@ -51,6 +51,11 @@ export default function Privacy() {
         database host, a storage provider for PDFs, and Google if you choose to sign in with Google. They store data
         only to run Folio. Your documents are not shared with anyone else.
       </p>
+      <p>
+        If you choose to download the reading voices, your browser fetches them from Hugging Face and jsDelivr,
+        which see an ordinary download request. The voices run on your own device, so the text being read never
+        leaves it.
+      </p>
 
       <h2 className="serif">Deleting your data</h2>
       <p>

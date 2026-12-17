@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { speech, storage, type Rect, type Voice } from "./api";
 import { locate, norm, pageSentences, sentenceRects, type PdfLike } from "./narration";
+import { canRunNatural, isEnglishReadable, loadNatural, naturalClip, naturalDownloaded } from "./naturalVoice";
 
 export type NarrStatus = "idle" | "loading" | "playing" | "paused";
 export type NarrPos = { page: number; idx: number };
+/** The natural voices on the live site: not downloaded, downloading, or ready. */
+export type VoicePack = "none" | "downloading" | "ready";
+const ENGLISH_ONLY = "Read aloud speaks English only for now.";
 
 export const SPEED_MIN = 0.5;
 export const SPEED_MAX = 2;
@@ -24,6 +28,8 @@ type Options = {
   pageEls: MutableRefObject<Map<number, HTMLElement>>;
   book: { title: string; author: string; cover: string | null } | null;
   onMessage: (msg: string) => void;
+  /** The server makes the voices (on your own computer). Otherwise the browser does. */
+  serverVoices: boolean;
 };
 
 export function useNarrator(opts: Options) {
@@ -33,6 +39,9 @@ export function useNarrator(opts: Options) {
   const [speed, setSpeedState] = useState(1);
   const [pos, setPos] = useState<NarrPos | null>(null);
   const [current, setCurrent] = useState<{ page: number; rects: Rect[] } | null>(null);
+  const [pack, setPack] = useState<VoicePack>("none");
+  const [packProgress, setPackProgress] = useState(0);
+  const [offer, setOffer] = useState(false);
 
   const o = useRef(opts);
   o.current = opts;
@@ -64,6 +73,7 @@ export function useNarrator(opts: Options) {
     speedRef.current = q(Number(storage.get("folio:speed", "1")) || 1);
     setVoiceState(voiceRef.current);
     setSpeedState(speedRef.current);
+    if (naturalDownloaded()) setPack("ready");
   }, []);
 
   // A new book means new text.
@@ -95,7 +105,7 @@ export function useNarrator(opts: Options) {
       cache.set(key, p);
       return p;
     }
-    p = speech.clip(text, voice, spd);
+    p = o.current.serverVoices ? speech.clip(text, voice, spd) : naturalClip(text, voice, spd);
     cache.set(key, p);
     p.catch(() => cache.delete(key));
     while (cache.size > CLIP_CACHE) cache.delete(cache.keys().next().value as string);
@@ -117,6 +127,7 @@ export function useNarrator(opts: Options) {
           list = await sentences(p).catch(() => [] as string[]);
         }
         if (token !== run.current) return;
+        if (!isEnglishReadable(list[i])) return;
         await clip(list[i], voiceRef.current, speedRef.current).catch(() => {});
         if (token !== run.current) return;
       }
@@ -161,6 +172,12 @@ export function useNarrator(opts: Options) {
   /* ---------- the reading loop ---------- */
   const playFrom = useCallback(
     async (page: number, idx: number) => {
+      if (!o.current.serverVoices && !readyRef.current && !naturalDownloaded()) {
+        // Never start the download without asking.
+        setOpen(true);
+        setOffer(true);
+        return;
+      }
       const token = ++run.current;
       stopAudio();
       setStatus("loading");
@@ -202,6 +219,11 @@ export function useNarrator(opts: Options) {
         setPos(here);
         if (!o.current.visible.includes(p)) o.current.goTo(p);
 
+        if (!isEnglishReadable(list[i])) {
+          o.current.onMessage(ENGLISH_ONLY);
+          setStatus("paused");
+          return;
+        }
         const spd = speedRef.current;
         const pending = clip(list[i], voiceRef.current, spd);
         prefetch(p, i, token);
@@ -277,6 +299,20 @@ export function useNarrator(opts: Options) {
 
   const ensureReady = async () => {
     if (readyRef.current) return true;
+    if (!o.current.serverVoices) {
+      if (!canRunNatural()) {
+        o.current.onMessage("This browser can't read aloud.");
+        return false;
+      }
+      if (!naturalDownloaded()) {
+        // Nothing downloads until the reader says so.
+        setOpen(true);
+        setOffer(true);
+        return false;
+      }
+      readyRef.current = true;
+      return true;
+    }
     try {
       const s = await speech.status();
       if (!s.ready) {
@@ -304,7 +340,25 @@ export function useNarrator(opts: Options) {
     else resume();
   };
 
+  /** The reader agreed: fetch the voices, then start reading. */
+  const downloadVoices = async () => {
+    setOffer(false);
+    setPack("downloading");
+    setPackProgress(0);
+    try {
+      await loadNatural(setPackProgress);
+    } catch (e) {
+      setPack("none");
+      o.current.onMessage((e as Error).message);
+      return;
+    }
+    setPack("ready");
+    readyRef.current = true;
+    resume();
+  };
+
   const close = () => {
+    setOffer(false);
     run.current++;
     stopAudio();
     setStatus("idle");
@@ -323,10 +377,6 @@ export function useNarrator(opts: Options) {
   /** Start from the sentence containing a selected passage. */
   const startFromText = async (page: number, text: string) => {
     unlock();
-    if (!open) {
-      if (!(await ensureReady())) return;
-      setOpen(true);
-    }
     const list = await sentences(page).catch(() => [] as string[]);
     const want = norm(text).slice(0, 24);
     let idx = 0;
@@ -335,6 +385,13 @@ export function useNarrator(opts: Options) {
       const ends = list.map((s) => (acc += norm(s)).length);
       const at = acc.indexOf(want);
       if (at >= 0) idx = Math.max(0, ends.findIndex((e) => e > at));
+    }
+    if (!open || !readyRef.current) {
+      if (!(await ensureReady())) {
+        posRef.current = { page, idx }; // start here once the voices arrive
+        return;
+      }
+      setOpen(true);
     }
     playFrom(page, idx);
   };
@@ -476,6 +533,11 @@ export function useNarrator(opts: Options) {
     current,
     toggle,
     close,
+    offer,
+    pack,
+    packProgress,
+    downloadVoices,
+    browserVoices: !opts.serverVoices,
     skip,
     setVoice,
     setSpeed,

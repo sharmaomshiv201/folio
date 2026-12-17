@@ -9,6 +9,7 @@ import type { PdfLike } from "@/lib/narration";
 import { hitTest, partsFromSelection, type PagePart } from "@/lib/selection";
 import { useSession } from "@/lib/session";
 import { storeFor } from "@/lib/store";
+import { canRunNatural } from "@/lib/naturalVoice";
 import { useNarrator } from "@/lib/useNarrator";
 import HighlightsPanel from "./HighlightsPanel";
 import NarratorBar from "./NarratorBar";
@@ -47,7 +48,11 @@ export default function Reader({ bookId }: { bookId: string }) {
   const store = useMemo(() => storeFor(bookId), [bookId]);
   const { session } = useSession();
   // Read-aloud can be switched off on the server (e.g. online on a small server).
-  const canListen = session?.read_aloud === true;
+  const serverVoices = session?.read_aloud === true;
+  // Online, voices are made in the browser, so any modern browser can listen.
+  const [browserCanListen, setBrowserCanListen] = useState(false);
+  useEffect(() => setBrowserCanListen(canRunNatural()), []);
+  const canListen = session != null && (serverVoices || browserCanListen);
   const [book, setBook] = useState<Book | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; signIn?: boolean } | null>(null);
@@ -351,6 +356,7 @@ export default function Reader({ bookId }: { bookId: string }) {
     pageEls,
     book: book ? { title: book.title, author: book.author, cover: book.cover_url } : null,
     onMessage: (m) => flashRef.current(m),
+    serverVoices,
   });
 
   // When zoomed in, keep the sentence being read on screen.

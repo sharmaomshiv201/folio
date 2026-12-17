@@ -22,6 +22,35 @@ export default function NarratorBar({ n, lifted }: { n: Narrator; lifted: boolea
       onTouchStart={stop}
       onTouchEnd={stop}
     >
+      {n.browserVoices && n.offer && (
+        <div className="nb-card" role="dialog" aria-label="Get the reading voices">
+          <p className="nb-card-title serif">Hear this book read aloud</p>
+          <p>
+            Two natural voices, made right here in your browser. They download once, about 90&nbsp;MB, and then
+            start instantly next time.
+          </p>
+          <p className="nb-card-note">English books only for now.</p>
+          <div className="nb-card-actions">
+            <button className="nb-card-btn" onClick={n.close}>
+              Not now
+            </button>
+            <button className="nb-card-btn primary" onClick={n.downloadVoices}>
+              Download voices
+            </button>
+          </div>
+        </div>
+      )}
+      {n.browserVoices && n.pack === "downloading" && (
+        <div className="nb-card" role="status" aria-live="polite">
+          <p className="nb-card-title serif">Getting the voices ready…</p>
+          <div className="nb-progress" style={{ "--p": `${Math.round(n.packProgress * 100)}%` } as React.CSSProperties}>
+            <span />
+          </div>
+          <p className="nb-card-note">
+            {Math.round(n.packProgress * 90)} of about 90 MB. Reading starts on its own when it&apos;s done.
+          </p>
+        </div>
+      )}
       <div className="nb-transport">
         <button className="nb-btn" onClick={() => n.skip(-1)} title="Previous sentence" aria-label="Previous sentence">
           <I.SkipBack width={16} height={16} />

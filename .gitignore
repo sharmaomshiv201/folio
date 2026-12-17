@@ -13,7 +13,9 @@ frontend/.next/
 frontend/next-env.d.ts
 frontend/tsconfig.tsbuildinfo
 frontend/public/pdf.worker.min.mjs
+frontend/public/voice/kokoro.web.js
 
 .DS_Store
 .logs/
 folio.env
+frontend/AGENTS.md

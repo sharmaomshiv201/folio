@@ -1,4 +1,4 @@
-// Copies the pdf.js worker that matches react-pdf's pdfjs-dist into /public,
+// Copies the pdf.js worker (and the in-browser voice library) that matches react-pdf's pdfjs-dist into /public,
 // so it loads the same way under Turbopack and webpack.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,3 +11,9 @@ const worker = join(dirname(pdfjsPkg), "build", "pdf.worker.min.mjs");
 mkdirSync("public", { recursive: true });
 copyFileSync(worker, "public/pdf.worker.min.mjs");
 console.log("pdf.js worker copied to public/");
+
+// The in-browser voices (see public/voice/worker.js).
+const kokoro = join(dirname(require.resolve("kokoro-js")), "kokoro.web.js");
+mkdirSync("public/voice", { recursive: true });
+copyFileSync(kokoro, "public/voice/kokoro.web.js");
+console.log("voice library copied to public/voice/");
